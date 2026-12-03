@@ -1,0 +1,182 @@
+// The interface between Rust and the UI: data the Rust side computes and the
+// actions the UI reports. Colors travel as indices; Theme maps them.
+
+export struct PreviewLineData {
+    text: string,
+    item: bool,
+    checked: bool,
+    // Line number in the note body, for toggling a checklist item.
+    line: int,
+    y: length,
+    text-width: length,
+}
+
+export struct BadgeData {
+    text: string,
+    x: length,
+    y: length,
+    width: length,
+    // Status index for the status pill, -1 for a label.
+    status: int,
+    // Label color index (labels only).
+    color: int,
+}
+
+export struct CardData {
+    id: string,
+    shown: bool,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    color: int,
+    pinned: bool,
+    title-lines: [string],
+    title-placeholder: bool,
+    title-text: string,
+    body-lines: [PreviewLineData],
+    badges: [BadgeData],
+    badges-y: length,
+    footer: string,
+    footer-y: length,
+}
+
+export struct ProjectItem {
+    id: string,
+    name: string,
+    count: int,
+    shared: bool,
+}
+
+export struct LabelItem {
+    name: string,
+    color: int,
+    count: int,
+    builtin: bool,
+}
+
+export struct ChipItem {
+    id: string,
+    name: string,
+}
+
+export struct DialogLabel {
+    name: string,
+    color: int,
+    active: bool,
+}
+
+export struct ChecklistItem {
+    text: string,
+    checked: bool,
+    line: int,
+}
+
+export global AppState {
+    // ---- scope and sidebar ----
+    // 0 all notes, 1 inbox, 2 archive, 3 review, 4 project.
+    in property <int> scope-kind: 0;
+    in property <string> scope-project-id;
+    in property <string> scope-title;
+    in property <int> count-all;
+    in property <int> count-inbox;
+    in property <int> count-archive;
+    in property <int> count-review;
+    in property <[ProjectItem]> projects;
+    in property <[int]> status-counts: [0, 0, 0];
+    in property <[LabelItem]> labels;
+    // Active filters: status index or -1; label name or "".
+    in property <int> filter-status: -1;
+    in property <string> filter-label;
+
+    callback select-scope(int, string);
+    callback toggle-status-filter(int);
+    callback toggle-label-filter(string);
+    callback new-project();
+    callback edit-project(string);
+    callback new-label();
+    callback edit-label(string);
+
+    // ---- search ----
+    in-out property <string> search-text;
+    callback search-edited(string);
+
+    // ---- quick input ----
+    in-out property <string> quick-text;
+    in property <string> quick-hint;
+    // The recognised label, shown as a badge after the hint; "" when none.
+    in property <string> quick-hint-label;
+    in property <int> quick-hint-label-color;
+    in property <[ChipItem]> quick-projects;
+    in property <string> quick-project-id;
+    callback quick-edited(string);
+    callback quick-submit();
+    callback quick-select-project(string);
+
+    // ---- grid ----
+    in property <[CardData]> cards;
+    in property <length> grid-height;
+    in property <bool> grid-empty;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    // Changed by Rust to scroll the grid back to the top.
+    in property <int> scroll-token;
+    callback grid-viewport(length, length, length);
+    callback open-note(string);
+    callback cycle-status(string);
+    callback toggle-check(string, int);
+
+    // ---- note dialog ----
+    in property <bool> dialog-open;
+    in property <string> dialog-id;
+    in-out property <string> dialog-title;
+    in-out property <string> dialog-body;
+    in property <int> dialog-status;
+    in property <string> dialog-status-text;
+    in property <int> dialog-color;
+    in property <bool> dialog-pinned;
+    in property <bool> dialog-archived;
+    in property <[string]> dialog-project-names;
+    in property <int> dialog-project-index;
+    in property <[DialogLabel]> dialog-note-labels;
+    in property <[DialogLabel]> dialog-all-labels;
+    in property <[ChecklistItem]> dialog-checklist;
+    in property <string> dialog-footer;
+    callback dialog-title-edited(string);
+    callback dialog-body-edited(string);
+    callback dialog-cycle-status();
+    callback dialog-toggle-label(string);
+    callback dialog-set-color(int);
+    callback dialog-toggle-pin();
+    callback dialog-toggle-archive();
+    callback dialog-delete();
+    callback dialog-set-project(int);
+    callback dialog-toggle-check(int);
+    callback dialog-close();
+
+    // ---- toast ----
+    in property <bool> toast-visible;
+    in property <string> toast-text;
+    in property <bool> toast-undo;
+    callback toast-undo-clicked();
+
+    // ---- label dialog ----
+    in property <bool> label-dialog-open;
+    in property <bool> label-dialog-editing;
+    in-out property <string> label-dialog-name;
+    in-out property <int> label-dialog-color;
+    in property <string> label-dialog-error;
+    in property <bool> label-dialog-confirm-delete;
+    callback label-dialog-save();
+    callback label-dialog-delete();
+    callback label-dialog-cancel();
+
+    // ---- project dialog ----
+    in property <bool> project-dialog-open;
+    in property <bool> project-dialog-editing;
+    in-out property <string> project-dialog-name;
+    in property <string> project-dialog-error;
+    callback project-dialog-save();
+    callback project-dialog-remove();
+    callback project-dialog-cancel();
+}

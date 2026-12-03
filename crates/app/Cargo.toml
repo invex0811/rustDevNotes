@@ -21,7 +21,17 @@ renderer-skia = ["slint/renderer-skia"]
 
 [dependencies]
 anyhow.workspace = true
+devnotes-core.workspace = true
+devnotes-store.workspace = true
 slint = { workspace = true, features = ["std", "compat-1-2", "accessibility", "backend-winit"] }
+time.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+ttf-parser.workspace = true
+unicode-linebreak.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

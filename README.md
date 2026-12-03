@@ -12,6 +12,14 @@
 cargo run -p devnotes
 ```
 
+Данные программы лежат в `%APPDATA%\DevNotes`: база `local.db`, `backups\` (копия раз в день, последние 7) и `logs\`. При разработке папку переносят переменной `DEVNOTES_DATA_DIR`, например в `.devdata` (она в `.gitignore`). Чтобы попробовать программу на 1000 тестовых заметок:
+
+```powershell
+$env:DEVNOTES_DATA_DIR = "$PWD\.devdata"
+cargo run -p devnotes-store --example seed -- .devdata\local.db 1000
+cargo run -p devnotes
+```
+
 Проверки, которые должны проходить перед слиянием:
 
 ```powershell

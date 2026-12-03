@@ -52,7 +52,11 @@ export component NavItem inherits Rectangle {
     in property <image> icon;
     in property <bool> shared;
     in property <bool> muted;
+    // Shows a pencil button on hover instead of the counter.
+    in property <bool> editable;
+    in property <string> edit-label;
     callback clicked;
+    callback edit;
 
     height: Theme.nav-item-height;
     border-radius: Theme.radius-control;
@@ -124,7 +128,44 @@ export component NavItem inherits Rectangle {
             }
         }
 
-        if root.show-count: VerticalLayout {
+        if root.editable: VerticalLayout {
+            alignment: center;
+            // The pencil always exists and only fades in, so hovering it does
+            // not hide it again.
+            Rectangle {
+                property <bool> active: touch.has-hover || edit-touch.has-hover || focus.has-focus;
+                width: 36px;
+                height: 24px;
+                Counter {
+                    x: parent.width - self.width;
+                    y: (parent.height - self.height) / 2;
+                    value: root.count;
+                    opacity: parent.active ? 0 : 1;
+                }
+                Rectangle {
+                    x: parent.width - self.width;
+                    width: 24px;
+                    border-radius: 6px;
+                    opacity: parent.active ? 1 : 0;
+                    background: edit-touch.has-hover ? Theme.selected-bg : transparent;
+                    accessible-role: button;
+                    accessible-label: root.edit-label;
+                    accessible-action-default => { root.edit(); }
+                    Icon {
+                        source: @image-url("../assets/icons/lucide/pencil.svg");
+                        width: 14px;
+                        height: 14px;
+                        tint: Theme.text-secondary;
+                    }
+                    edit-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.edit(); }
+                    }
+                }
+            }
+        }
+
+        if root.show-count && !root.editable: VerticalLayout {
             alignment: center;
             Counter {
                 value: root.count;
@@ -213,6 +254,7 @@ export component SegmentedSwitch inherits Rectangle {
     in property <string> first;
     in property <string> second;
     in-out property <int> current: 0;
+    in property <bool> second-enabled: true;
 
     horizontal-stretch: 0;
     height: Theme.control-height;
@@ -227,6 +269,8 @@ export component SegmentedSwitch inherits Rectangle {
         spacing: 2px;
 
         for label[index] in [root.first, root.second]: Rectangle {
+            property <bool> enabled: index == 0 || root.second-enabled;
+            opacity: self.enabled ? 1.0 : 0.45;
             border-radius: Theme.radius-control - 2px;
             background: root.current == index ? Theme.segment-selected-bg : seg-touch.has-hover ? Theme.hover-bg : transparent;
             animate background { duration: Theme.hover-duration; }
@@ -255,10 +299,45 @@ export component SegmentedSwitch inherits Rectangle {
     }
 }
 
+// Slint matches Ctrl+A/C/V/X/Z/Y by the typed letter, so in the Russian and
+// Ukrainian layouts the same keys arrive as "ф", "с", "м", "ч", "я", "н" and
+// nothing happens. Text fields map them here.
+// 0 none, 1 select all, 2 copy, 3 paste, 4 cut, 5 undo, 6 redo.
+export global EditKeys {
+    public pure function action(event: KeyEvent) -> int {
+        if (!event.modifiers.control || event.modifiers.alt) {
+            return 0;
+        }
+        if (event.text == "ф" || event.text == "Ф") {
+            return 1;
+        }
+        if (event.text == "с" || event.text == "С") {
+            return 2;
+        }
+        if (event.text == "м" || event.text == "М") {
+            return 3;
+        }
+        if (event.text == "ч" || event.text == "Ч") {
+            return 4;
+        }
+        if (event.text == "я") {
+            return 5;
+        }
+        if (event.text == "Я" || event.text == "н" || event.text == "Н") {
+            return 6;
+        }
+        0
+    }
+}
+
 // Search box: icon, single-line input and a placeholder.
 export component SearchField inherits Rectangle {
     in property <string> placeholder;
     in-out property <string> text <=> input.text;
+
+    public function focus-input() {
+        input.focus();
+    }
 
     forward-focus: input;
     height: Theme.control-height;
@@ -305,7 +384,338 @@ export component SearchField inherits Rectangle {
                 selection-foreground-color: Theme.text;
                 accessible-role: text-input;
                 accessible-label: root.placeholder;
+                key-pressed(event) => {
+                    let action = EditKeys.action(event);
+                    if (action == 1) { self.select-all(); return accept; }
+                    if (action == 2) { self.copy(); return accept; }
+                    if (action == 3) { self.paste(); return accept; }
+                    if (action == 4) { self.cut(); return accept; }
+                    if (action == 5) { self.undo(); return accept; }
+                    if (action == 6) { self.redo(); return accept; }
+                    reject
+                }
+                edited => { root.edited(self.text); }            }
+        }
+    }
+
+    callback edited(string);
+}
+
+// Single-line text field with a border and a placeholder.
+export component TextField inherits Rectangle {
+    in property <string> placeholder;
+    in property <string> label;
+    in-out property <string> text <=> input.text;
+    in property <length> font-size: Theme.font-size-body;
+    in property <int> font-weight: 400;
+    in property <bool> bordered: true;
+    callback edited(string);
+    callback accepted();
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    forward-focus: input;
+    min-height: Theme.control-height;
+    border-radius: Theme.radius-control;
+    border-width: root.bordered ? 1px : 0;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: root.bordered ? Theme.window-bg : transparent;
+
+    HorizontalLayout {
+        padding-left: root.bordered ? 14px : 0;
+        padding-right: root.bordered ? 14px : 0;
+
+        Rectangle {
+            if input.text == "": Text {
+                width: 100%;
+                height: 100%;
+                text: root.placeholder;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: root.font-size;
+                font-weight: root.font-weight;
+                color: Theme.text-muted;
+                accessible-role: none;
+            }
+
+            input := TextInput {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                single-line: true;
+                font-size: root.font-size;
+                font-weight: root.font-weight;
+                color: Theme.text;
+                selection-background-color: Theme.accent.with-alpha(0.35);
+                selection-foreground-color: Theme.text;
+                accessible-role: text-input;
+                accessible-label: root.label != "" ? root.label : root.placeholder;
+                key-pressed(event) => {
+                    let action = EditKeys.action(event);
+                    if (action == 1) { self.select-all(); return accept; }
+                    if (action == 2) { self.copy(); return accept; }
+                    if (action == 3) { self.paste(); return accept; }
+                    if (action == 4) { self.cut(); return accept; }
+                    if (action == 5) { self.undo(); return accept; }
+                    if (action == 6) { self.redo(); return accept; }
+                    reject
+                }
+                edited => { root.edited(self.text); }                accepted => { root.accepted(); }
             }
         }
+    }
+}
+
+// Status as an oval button with a dot and a border. Click cycles the status.
+export component StatusPill inherits Rectangle {
+    in property <int> status;
+    in property <string> text;
+    in property <string> hint;
+    callback clicked;
+
+    height: 24px;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: Theme.status-color(root.status);
+    background: touch.has-hover ? Theme.status-color(root.status).with-alpha(0.24) : Theme.status-color(root.status).with-alpha(Theme.badge-bg-alpha);
+    animate background { duration: Theme.hover-duration; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.hint;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.status-color(root.status);
+            }
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: Theme.status-color(root.status);
+        }
+    }
+}
+
+// Label as a rectangular badge without a border.
+export component LabelBadge inherits Rectangle {
+    in property <string> text;
+    in property <int> tone;
+    height: 24px;
+    border-radius: 5px;
+    background: Theme.tag-color(root.tone).with-alpha(Theme.badge-bg-alpha);
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            overflow: elide;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: Theme.tag-color(root.tone);
+        }
+    }
+}
+
+// 16 px checkbox drawn in the theme colors.
+export component CheckBox inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    callback toggled;
+
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border-width: root.checked ? 0 : 1.5px;
+    border-color: touch.has-hover ? Theme.text-secondary : Theme.text-muted;
+    background: root.checked ? Theme.accent : transparent;
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    accessible-action-default => { root.toggled(); }
+
+    if root.checked: Icon {
+        source: @image-url("../assets/icons/lucide/check.svg");
+        width: 12px;
+        height: 12px;
+        tint: Theme.on-accent;
+    }
+
+    touch := TouchArea {
+        // A larger hit area than the box itself.
+        x: -6px;
+        y: -6px;
+        width: parent.width + 12px;
+        height: parent.height + 12px;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// Text button. `kind`: 0 secondary, 1 primary (accent), 2 danger.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <int> kind: 0;
+    in property <bool> enabled: true;
+    in property <length> font-size: Theme.font-size-body;
+    callback clicked;
+
+    horizontal-stretch: 0;
+    height: Theme.control-height;
+    min-width: label.preferred-width + 32px;
+    border-radius: Theme.radius-control;
+    border-width: root.kind == 1 ? 0 : 1px;
+    border-color: focus.has-focus ? Theme.accent : Theme.border;
+    background: root.kind == 1
+        ? (touch.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : (touch.has-hover && root.enabled ? Theme.hover-bg : Theme.panel-bg);
+    opacity: root.enabled ? 1.0 : 0.45;
+    animate background { duration: Theme.hover-duration; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    label := Text {
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: root.font-size;
+        font-weight: 600;
+        color: root.kind == 1 ? Theme.on-accent : root.kind == 2 ? Theme.danger : Theme.text;
+    }
+}
+
+// Square icon-only button.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> tint: Theme.text-secondary;
+    in property <length> icon-size: 18px;
+    callback clicked;
+
+    width: 36px;
+    height: 36px;
+    border-radius: Theme.radius-control;
+    background: touch.has-hover || focus.has-focus ? Theme.hover-bg : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Icon {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        tint: touch.has-hover ? Theme.text : root.tint;
+    }
+}
+
+// Selectable rounded chip ("В проект" choices).
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 32px;
+    min-width: label.preferred-width + 30px;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    background: touch.has-hover ? Theme.hover-bg : transparent;
+    accessible-role: radio-button;
+    accessible-checked: root.selected;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    label := Text {
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: Theme.font-size-body;
+        font-weight: root.selected ? 600 : 500;
+        color: root.selected ? Theme.text : Theme.text-secondary;
+    }
+}
+
+// Round color sample for picking a card or label color.
+export component ColorSwatch inherits Rectangle {
+    in property <color> fill;
+    in property <bool> selected;
+    in property <string> label;
+    in property <length> size: 32px;
+    callback clicked;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.fill;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    accessible-role: radio-button;
+    accessible-checked: root.selected;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }

@@ -1,0 +1,168 @@
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { CardData } from "state.slint";
+import { CheckBox, Icon } from "components.slint";
+
+// One note card. Every line, badge and checkbox sits where the Rust layout
+// put it (see src/grid.rs), so the card height is known before drawing.
+export component NoteCard inherits Rectangle {
+    in property <CardData> data;
+    in property <string> status-hint;
+    callback open();
+    callback cycle-status();
+    callback toggle-check(int);
+
+    property <length> pad: 16px;
+
+    background: Theme.note-color(root.data.color);
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: touch.has-hover || focus.has-focus ? Theme.text-muted.with-alpha(0.5) : Theme.border;
+    animate border-color { duration: Theme.hover-duration; }
+    accessible-role: button;
+    accessible-label: root.data.title-text;
+    accessible-action-default => { root.open(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.open();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.open();
+        }
+    }
+
+    for line[i] in root.data.title-lines: Text {
+        x: root.pad;
+        y: root.pad + i * 20px;
+        width: root.width - 2 * root.pad - (root.data.pinned ? 24px : 0);
+        height: 20px;
+        text: line;
+        vertical-alignment: center;
+        overflow: elide;
+        font-size: 15px;
+        font-weight: 600;
+        color: root.data.title-placeholder ? Theme.text-muted : Theme.text;
+        accessible-role: none;
+    }
+
+    if root.data.pinned: Icon {
+        x: root.width - root.pad - 16px;
+        y: root.pad + 2px;
+        source: Icons.pin;
+        tint: Theme.accent;
+    }
+
+    for line in root.data.body-lines: Rectangle {
+        x: root.pad;
+        y: line.y;
+        width: root.width - 2 * root.pad;
+        height: line.item ? 22px : 20px;
+
+        if line.item: CheckBox {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            checked: line.checked;
+            label: line.text;
+            toggled => { root.toggle-check(line.line); }
+        }
+
+        Text {
+            x: line.item ? 24px : 0;
+            width: parent.width - self.x;
+            height: parent.height;
+            text: line.text;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 14px;
+            color: line.item && line.checked ? Theme.text-muted : Theme.text-secondary;
+            accessible-role: none;
+        }
+
+        // Strike-through of a ticked item; the text width comes from Rust.
+        if line.item && line.checked: Rectangle {
+            x: 24px;
+            y: parent.height / 2;
+            width: min(parent.width - 24px, line.text-width);
+            height: 1px;
+            background: Theme.text-muted;
+        }
+    }
+
+    for badge in root.data.badges: badge-box := Rectangle {
+        x: root.pad + badge.x;
+        y: root.data.badges-y + badge.y;
+        width: badge.width;
+        height: 24px;
+        property <bool> is-status: badge.status >= 0;
+        property <color> tone: self.is-status ? Theme.status-color(badge.status) : Theme.tag-color(badge.color);
+        border-radius: self.is-status ? 12px : 5px;
+        border-width: self.is-status ? 1px : 0;
+        border-color: self.tone;
+        background: self.tone.with-alpha(self.is-status && status-touch.has-hover ? 0.24 : Theme.badge-bg-alpha);
+        accessible-role: none;
+
+        // Accessibility roles must be constant, so each kind gets its own node.
+        if badge-box.is-status: Rectangle {
+            accessible-role: button;
+            accessible-label: badge.text;
+            accessible-description: root.status-hint;
+            accessible-action-default => { root.cycle-status(); }
+        }
+        if !badge-box.is-status: Rectangle {
+            accessible-role: text;
+            accessible-label: badge.text;
+        }
+
+        if badge-box.is-status: Rectangle {
+            x: 10px;
+            y: (parent.height - self.height) / 2;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: badge-box.tone;
+        }
+
+        Text {
+            x: badge-box.is-status ? 22px : 8px;
+            width: parent.width - self.x - (badge-box.is-status ? 10px : 8px);
+            height: parent.height;
+            text: badge.text;
+            vertical-alignment: center;
+            overflow: elide;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: badge-box.tone;
+            accessible-role: none;
+        }
+
+        status-touch := TouchArea {
+            enabled: badge-box.is-status;
+            mouse-cursor: badge-box.is-status ? MouseCursor.pointer : MouseCursor.default;
+            clicked => { root.cycle-status(); }
+        }
+    }
+
+    Text {
+        x: root.pad;
+        y: root.data.footer-y;
+        width: root.width - 2 * root.pad;
+        height: 16px;
+        text: root.data.footer;
+        vertical-alignment: center;
+        overflow: elide;
+        font-family: Theme.font-mono;
+        font-size: 12px;
+        color: Theme.text-muted;
+        accessible-role: text;
+    }
+}

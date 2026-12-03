@@ -67,4 +67,31 @@ export global Theme {
 
     // Motion: short transitions on hover only.
     out property <duration> hover-duration: 120ms;
+
+    // Dialog backdrop
+    out property <color> backdrop: #000000b8;
+    out property <color> danger: #FF8A80;
+
+    // Status by index: 0 new, 1 wip, 2 done (same order as in Rust).
+    public pure function status-color(index: int) -> color {
+        if index == 1 {
+            return root.status-wip;
+        }
+        if index == 2 {
+            return root.status-done;
+        }
+        root.status-new
+    }
+
+    // Label palette by index, in the order of LabelColor::ALL:
+    // violet, red, blue, amber, green, gray, pink, teal.
+    public pure function tag-color(index: int) -> color {
+        [#B79CFF, #FF8A80, #5CC8F0, #F5B544, #5BD68A, #AEB8CC, #FF9BD0, #4FD1C5][index]
+    }
+
+    // Card background by index, in the order of NoteColor::ALL:
+    // default, red, violet, green, yellow.
+    public pure function note-color(index: int) -> color {
+        [root.card-bg, root.card-red, root.card-violet, root.card-green, root.card-yellow][index]
+    }
 }

@@ -1,18 +1,17 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
+import { AppState } from "state.slint";
 import { Icon, NavItem, SectionTitle } from "components.slint";
 
-// Left panel: sections, projects, statuses, labels, sync state and settings.
-// Stage 0 renders the static shell; data and actions arrive in stage 1.
+// Left panel: areas, projects, status and label filters, sync state, settings.
 export component Sidebar inherits Rectangle {
-    in-out property <int> current-section: 0;
     callback settings-clicked;
 
     width: Theme.sidebar-width;
     background: Theme.sidebar-bg;
     accessible-role: groupbox;
-    accessible-label: @tr("Боковая панель");
+    accessible-label: @tr("Разделы и фильтры");
 
     // Right border
     Rectangle {
@@ -69,24 +68,28 @@ export component Sidebar inherits Rectangle {
 
                 NavItem {
                     text: @tr("Все заметки");
-                    selected: root.current-section == 0;
-                    clicked => { root.current-section = 0; }
+                    count: AppState.count-all;
+                    selected: AppState.scope-kind == 0;
+                    clicked => { AppState.select-scope(0, ""); }
                 }
                 NavItem {
                     text: @tr("Входящие");
-                    selected: root.current-section == 1;
-                    clicked => { root.current-section = 1; }
+                    count: AppState.count-inbox;
+                    selected: AppState.scope-kind == 1;
+                    clicked => { AppState.select-scope(1, ""); }
                 }
                 NavItem {
                     text: @tr("Архив");
-                    selected: root.current-section == 2;
-                    clicked => { root.current-section = 2; }
+                    count: AppState.count-archive;
+                    selected: AppState.scope-kind == 2;
+                    clicked => { AppState.select-scope(2, ""); }
                 }
                 NavItem {
                     text: @tr("На проверку");
+                    count: AppState.count-review;
                     highlight-count: true;
-                    selected: root.current-section == 3;
-                    clicked => { root.current-section = 3; }
+                    selected: AppState.scope-kind == 3;
+                    clicked => { AppState.select-scope(3, ""); }
                 }
 
                 HorizontalLayout {
@@ -95,11 +98,22 @@ export component Sidebar inherits Rectangle {
                     padding-bottom: 8px;
                     SectionTitle { text: @tr("ПРОЕКТЫ"); }
                 }
+                for project in AppState.projects: NavItem {
+                    text: project.name;
+                    count: project.count;
+                    shared: project.shared;
+                    selected: AppState.scope-kind == 4 && AppState.scope-project-id == project.id;
+                    editable: true;
+                    edit-label: @tr("Настроить проект «{}»", project.name);
+                    clicked => { AppState.select-scope(4, project.id); }
+                    edit => { AppState.edit-project(project.id); }
+                }
                 NavItem {
                     text: @tr("Новый проект");
                     icon: Icons.plus;
                     muted: true;
                     show-count: false;
+                    clicked => { AppState.new-project(); }
                 }
 
                 HorizontalLayout {
@@ -108,17 +122,12 @@ export component Sidebar inherits Rectangle {
                     padding-bottom: 8px;
                     SectionTitle { text: @tr("СТАТУС"); }
                 }
-                NavItem {
-                    text: @tr("Новое");
-                    marker-color: Theme.status-new;
-                }
-                NavItem {
-                    text: @tr("В разработке");
-                    marker-color: Theme.status-wip;
-                }
-                NavItem {
-                    text: @tr("Готово");
-                    marker-color: Theme.status-done;
+                for status[i] in [@tr("Новое"), @tr("В разработке"), @tr("Готово")]: NavItem {
+                    text: status;
+                    count: AppState.status-counts[i];
+                    marker-color: Theme.status-color(i);
+                    selected: AppState.filter-status == i;
+                    clicked => { AppState.toggle-status-filter(i); }
                 }
 
                 HorizontalLayout {
@@ -127,26 +136,23 @@ export component Sidebar inherits Rectangle {
                     padding-bottom: 8px;
                     SectionTitle { text: @tr("МЕТКИ"); }
                 }
-                NavItem {
-                    text: @tr("Идея");
-                    marker-color: Theme.label-idea;
+                for label in AppState.labels: NavItem {
+                    text: label.name;
+                    count: label.count;
+                    marker-color: Theme.tag-color(label.color);
                     square-marker: true;
-                }
-                NavItem {
-                    text: @tr("Баг");
-                    marker-color: Theme.label-bug;
-                    square-marker: true;
-                }
-                NavItem {
-                    text: @tr("Фикс");
-                    marker-color: Theme.label-fix;
-                    square-marker: true;
+                    selected: AppState.filter-label == label.name;
+                    editable: !label.builtin;
+                    edit-label: @tr("Изменить метку «{}»", label.name);
+                    clicked => { AppState.toggle-label-filter(label.name); }
+                    edit => { AppState.edit-label(label.name); }
                 }
                 NavItem {
                     text: @tr("Своя метка");
                     icon: Icons.plus;
                     muted: true;
                     show-count: false;
+                    clicked => { AppState.new-label(); }
                 }
             }
         }

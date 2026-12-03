@@ -1,0 +1,171 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AppState } from "state.slint";
+import { Button, Chip, LabelBadge, TextField } from "components.slint";
+import { NoteCard } from "card.slint";
+
+// "Новая заметка" panel: input, "В проект" choices and the smart hint.
+export component QuickInputPanel inherits Rectangle {
+    public function focus-input() {
+        input.focus-input();
+    }
+
+    background: Theme.panel-bg;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: groupbox;
+    accessible-label: @tr("Новая заметка");
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 16px;
+            height: 52px;
+
+            input := TextField {
+                horizontal-stretch: 1;
+                placeholder: @tr("Новая заметка. Начните с «баг:», «идея:» или «фикс:»");
+                label: @tr("Новая заметка");
+                font-size: 16px;
+                text <=> AppState.quick-text;
+                edited(text) => { AppState.quick-edited(text); }
+                accepted => { AppState.quick-submit(); }
+            }
+
+            Button {
+                kind: 1;
+                height: 52px;
+                text: @tr("Добавить");
+                font-size: 15px;
+                clicked => {
+                    AppState.quick-submit();
+                    input.focus-input();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            height: 32px;
+
+            Text {
+                text: @tr("В проект:");
+                vertical-alignment: center;
+                font-size: Theme.font-size-body;
+                color: Theme.text-muted;
+            }
+
+            // Chips that do not fit are cut off; the layout is detached
+            // (x is set) so it does not widen the panel.
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+                accessible-role: radio-group;
+                accessible-label: @tr("В проект");
+                HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    spacing: 8px;
+                    alignment: start;
+                    for chip in AppState.quick-projects: Chip {
+                        text: chip.name;
+                        selected: chip.id == AppState.quick-project-id;
+                        clicked => { AppState.quick-select-project(chip.id); }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 24px;
+            spacing: 8px;
+            alignment: start;
+            accessible-role: text;
+            accessible-label: AppState.quick-hint + (AppState.quick-hint-label != "" ? " " + AppState.quick-hint-label : "");
+            Text {
+                text: AppState.quick-hint;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.font-size-small;
+                color: Theme.text-muted;
+                accessible-role: none;
+            }
+            if AppState.quick-hint-label != "": LabelBadge {
+                text: AppState.quick-hint-label;
+                tone: AppState.quick-hint-label-color;
+            }
+        }
+    }
+}
+
+// The scrolling notes area: quick input on top, then the masonry grid.
+export component NotesView inherits Rectangle {
+    public function focus-quick-input() {
+        quick.focus-input();
+    }
+
+    property <length> quick-height: 180px;
+    property <length> grid-top: root.quick-height + 24px;
+    property <int> scroll-token: AppState.scroll-token;
+    changed scroll-token => {
+        sv.content-y = 0;
+    }
+
+    function report() {
+        AppState.grid-viewport(sv.visible-width, sv.visible-height, -sv.content-y - root.grid-top);
+    }
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.visible-width;
+        content-height: root.grid-top + max(AppState.grid-height, 160px) + 32px;
+        changed visible-width => { root.report(); }
+        changed visible-height => { root.report(); }
+        changed content-y => { root.report(); }
+
+        quick := QuickInputPanel {
+            x: 0;
+            y: 0;
+            width: sv.visible-width;
+            height: root.quick-height;
+        }
+
+        for card in AppState.cards: NoteCard {
+            x: card.x;
+            y: root.grid-top + card.y;
+            width: card.width;
+            height: card.height;
+            visible: card.shown;
+            data: card;
+            status-hint: @tr("Нажмите, чтобы сменить статус");
+            open => { AppState.open-note(card.id); }
+            cycle-status => { AppState.cycle-status(card.id); }
+            toggle-check(line) => { AppState.toggle-check(card.id, line); }
+        }
+
+        if AppState.grid-empty: VerticalLayout {
+            x: 0;
+            y: root.grid-top + 56px;
+            width: sv.visible-width;
+            spacing: 8px;
+            Text {
+                text: AppState.empty-title;
+                horizontal-alignment: center;
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.text-secondary;
+            }
+            Text {
+                text: AppState.empty-hint;
+                horizontal-alignment: center;
+                font-size: Theme.font-size-body;
+                color: Theme.text-muted;
+            }
+        }
+    }
+}

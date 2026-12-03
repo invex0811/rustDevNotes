@@ -1,17 +1,20 @@
-//! DevNotes domain core: note types, validation rules, the sheet row format,
-//! smart input parsing, the "copy for AI" text and AI response parsing.
-//!
-//! Stage 0 only fixes the crate boundary; the domain model arrives in stage 1.
+//! DevNotes domain core: note types, validation rules, smart input parsing
+//! and view selection. Shared by the window and the MCP server, so both
+//! follow the same rules and data format.
+
+pub mod checklist;
+pub mod labels;
+pub mod limits;
+pub mod model;
+pub mod note;
+pub mod project;
+pub mod quick_input;
+pub mod selectors;
+pub mod timestamp;
+
+pub use model::{CustomLabel, LabelColor, Note, NoteColor, Project, Role, Source, Status};
+pub use note::NoteEdit;
+pub use timestamp::Timestamp;
 
 /// Version of the Google Sheets data format shared with the web version.
 pub const SHEET_SCHEMA_VERSION: u32 = 1;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sheet_schema_matches_web_version() {
-        assert_eq!(SHEET_SCHEMA_VERSION, 1);
-    }
-}
