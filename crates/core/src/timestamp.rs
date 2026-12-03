@@ -57,6 +57,11 @@ impl Timestamp {
         i64::try_from(self.0.unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX)
     }
 
+    /// The same moment shifted by `millis` milliseconds (negative is earlier).
+    pub fn add_millis(self, millis: i64) -> Self {
+        Self(self.0 + time::Duration::milliseconds(millis))
+    }
+
     /// The same moment `days` whole days earlier.
     pub fn days_before(self, days: i64) -> Self {
         Self(self.0 - time::Duration::days(days))

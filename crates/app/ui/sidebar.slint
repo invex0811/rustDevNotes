@@ -6,7 +6,6 @@ import { Icon, NavItem, SectionTitle } from "components.slint";
 
 // Left panel: areas, projects, status and label filters, sync state, settings.
 export component Sidebar inherits Rectangle {
-    callback settings-clicked;
 
     width: Theme.sidebar-width;
     background: Theme.sidebar-bg;
@@ -170,29 +169,49 @@ export component Sidebar inherits Rectangle {
                 background: Theme.divider;
             }
 
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-top: 10px;
-                padding-bottom: 6px;
-                spacing: 10px;
+            // Click: connect (only on this computer), see the error, or
+            // read the spreadsheet again.
+            sync-row := Rectangle {
+                border-radius: Theme.radius-control;
+                background: sync-touch.has-hover ? Theme.hover-bg : transparent;
+                accessible-role: button;
+                accessible-label: @tr("Синхронизация: {}", AppState.sync-text);
+                accessible-action-default => { AppState.sync-clicked(); }
 
-                VerticalLayout {
-                    alignment: center;
-                    Icon {
-                        source: Icons.hard-drive;
-                        tint: Theme.text-muted;
-                    }
+                sync-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { AppState.sync-clicked(); }
                 }
-                Text {
-                    text: @tr("только на этом компьютере");
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                    font-family: Theme.font-mono;
-                    font-size: Theme.font-size-mono;
-                    color: Theme.text-muted;
-                    accessible-role: text;
-                    accessible-label: @tr("Синхронизация: только на этом компьютере");
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 8px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: AppState.sync-state == 0 ? Icons.hard-drive
+                                : AppState.sync-state == 1 ? Icons.cloud
+                                : AppState.sync-state == 2 ? Icons.refresh-cw
+                                : Icons.cloud-off;
+                            tint: AppState.sync-state == 4 ? Theme.danger
+                                : AppState.sync-state == 1 ? Theme.status-color(2)
+                                : Theme.text-muted;
+                        }
+                    }
+                    Text {
+                        text: AppState.sync-text;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.font-size-mono;
+                        color: AppState.sync-state == 4 ? Theme.danger : Theme.text-muted;
+                        accessible-role: none;
+                    }
                 }
             }
 
@@ -200,7 +219,7 @@ export component Sidebar inherits Rectangle {
                 text: @tr("Настройки");
                 icon: Icons.settings;
                 show-count: false;
-                clicked => { root.settings-clicked(); }
+                clicked => { AppState.open-settings(); }
             }
         }
     }

@@ -7,6 +7,7 @@
 //! transactions.
 
 mod backup;
+mod outbox;
 mod schema;
 
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ use devnotes_core::{
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 pub use backup::{BACKUPS_KEPT, daily_backup};
+pub use outbox::{Change, NO_PROJECT, OutboxEntry, OutboxKind};
 pub use schema::MIGRATIONS;
 
 #[derive(Debug, thiserror::Error)]
@@ -36,9 +38,26 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 /// Name of the database used while no Google Sheet is connected.
 pub const LOCAL_DB_FILE: &str = "local.db";
 
+/// `meta` key: id of the personal spreadsheet this database belongs to. Its
+/// presence turns on the outbox.
+pub const META_SHEET_ID: &str = "sheet_id";
+/// `meta` key: the script's time of the last successful `pull`.
+pub const META_LAST_PULL: &str = "last_pull";
+
+/// File name of the database of a connected personal spreadsheet.
+pub fn sheet_db_file(spreadsheet_id: &str) -> String {
+    let safe: String = spreadsheet_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    format!("sheet-{safe}.db")
+}
+
 pub struct Store {
     conn: Connection,
     path: PathBuf,
+    /// The database belongs to a spreadsheet: user changes are queued.
+    tracked: bool,
 }
 
 const NOTE_COLUMNS: &str = "id, project_id, title, body, status, labels, color, pinned, \
@@ -55,10 +74,44 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         schema::migrate(&mut conn)?;
-        Ok(Self {
+        let mut store = Self {
             conn,
             path: path.to_owned(),
-        })
+            tracked: false,
+        };
+        store.tracked = store.meta(META_SHEET_ID)?.is_some();
+        Ok(store)
+    }
+
+    /// Ties the database to a personal spreadsheet: from now on every change
+    /// made through the `save_*` methods is queued for it.
+    pub fn track_sheet(&mut self, spreadsheet_id: &str) -> Result<()> {
+        self.set_meta(META_SHEET_ID, spreadsheet_id)?;
+        self.tracked = true;
+        Ok(())
+    }
+
+    pub fn is_tracked(&self) -> bool {
+        self.tracked
+    }
+
+    /// Runs `f` in a write transaction taken up front, unless one is already
+    /// open (inside [`Store::immediate`]).
+    fn write<R>(&self, f: impl FnOnce(&Connection) -> Result<R>) -> Result<R> {
+        if !self.conn.is_autocommit() {
+            return f(&self.conn);
+        }
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        match f(&self.conn) {
+            Ok(value) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(value)
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(err)
+            }
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -129,16 +182,28 @@ impl Store {
             .optional()?)
     }
 
+    /// Saves a change made by the user (or the AI); queued for the sheet.
     pub fn save_note(&self, note: &Note) -> Result<()> {
-        upsert_note(&self.conn, note)
+        self.write(|conn| save_tracked_note(conn, note, self.tracked))
     }
 
     pub fn save_notes(&mut self, notes: &[Note]) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        for note in notes {
-            upsert_note(&tx, note)?;
-        }
-        tx.commit()?;
+        self.write(|conn| {
+            for note in notes {
+                save_tracked_note(conn, note, self.tracked)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Saves a note as the sheet has it; nothing is queued.
+    pub fn apply_note(&self, note: &Note) -> Result<()> {
+        upsert_note(&self.conn, note)
+    }
+
+    /// Removes a note the sheet no longer has; nothing is queued.
+    pub fn remove_note(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM notes WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -170,48 +235,67 @@ impl Store {
         Ok(labels)
     }
 
+    /// Creates a label or changes its color; queued for the sheet.
     pub fn save_label(&self, label: &CustomLabel) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO labels(key, name, color, created_at) VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT(key) DO UPDATE SET name = excluded.name, color = excluded.color",
-            params![
-                label_key(&label.name),
-                label.name,
-                label.color.as_str(),
-                label.created_at.to_iso()
-            ],
-        )?;
+        self.write(|conn| {
+            upsert_label(conn, label)?;
+            if self.tracked {
+                outbox::enqueue_label(conn, &label.name, Some(&label.name))?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Saves a label as the sheet has it; nothing is queued.
+    pub fn apply_label(&self, label: &CustomLabel) -> Result<()> {
+        upsert_label(&self.conn, label)
+    }
+
+    /// Removes a label the sheet no longer has; notes are left alone and
+    /// nothing is queued.
+    pub fn remove_label_row(&self, name: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM labels WHERE key = ?1", [label_key(name)])?;
         Ok(())
     }
 
     /// Renames a label everywhere in one transaction. Notes keep their
     /// `updated_at`: renaming a label is not an edit of the note.
     pub fn rename_label(&mut self, from: &str, renamed: &CustomLabel) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM labels WHERE key = ?1", [label_key(from)])?;
-        tx.execute(
-            "INSERT OR REPLACE INTO labels(key, name, color, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                label_key(&renamed.name),
-                renamed.name,
-                renamed.color.as_str(),
-                renamed.created_at.to_iso()
-            ],
-        )?;
-        rewrite_note_labels(&tx, from, |labels| {
-            rename_label(labels, from, &renamed.name)
-        })?;
-        tx.commit()?;
-        Ok(())
+        self.write(|conn| {
+            conn.execute("DELETE FROM labels WHERE key = ?1", [label_key(from)])?;
+            conn.execute(
+                "INSERT OR REPLACE INTO labels(key, name, color, created_at) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    label_key(&renamed.name),
+                    renamed.name,
+                    renamed.color.as_str(),
+                    renamed.created_at.to_iso()
+                ],
+            )?;
+            let changed = rewrite_note_labels(conn, from, |labels| {
+                rename_label(labels, from, &renamed.name)
+            })?;
+            if self.tracked {
+                outbox::enqueue_label(conn, from, Some(&renamed.name))?;
+                enqueue_rewritten(conn, &changed)?;
+            }
+            Ok(())
+        })
     }
 
     /// Deletes a label and takes it off every note, keeping `updated_at`.
     pub fn delete_label(&mut self, name: &str) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM labels WHERE key = ?1", [label_key(name)])?;
-        rewrite_note_labels(&tx, name, |labels| remove_label(labels, name))?;
-        tx.commit()?;
-        Ok(())
+        self.write(|conn| {
+            conn.execute("DELETE FROM labels WHERE key = ?1", [label_key(name)])?;
+            let changed = rewrite_note_labels(conn, name, |labels| remove_label(labels, name))?;
+            if self.tracked {
+                outbox::enqueue_label(conn, name, None)?;
+                enqueue_rewritten(conn, &changed)?;
+            }
+            Ok(())
+        })
     }
 
     // ---- projects ----
@@ -236,24 +320,99 @@ impl Store {
         Ok(projects)
     }
 
+    /// Creates or changes a project; queued for the sheet.
     pub fn save_project(&self, project: &Project) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO projects(id, name, spreadsheet_id, role, sort_order, added_at, removed) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, \
-             spreadsheet_id = excluded.spreadsheet_id, role = excluded.role, \
-             sort_order = excluded.sort_order, removed = excluded.removed",
-            params![
-                project.id,
-                project.name,
-                project.spreadsheet_id,
-                project.role.as_str(),
-                project.order,
-                project.added_at.to_iso(),
-                project.removed
-            ],
-        )?;
+        self.write(|conn| {
+            upsert_project(conn, project)?;
+            if self.tracked {
+                outbox::enqueue_project(conn, &project.id)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Saves a project as the sheet has it; nothing is queued.
+    pub fn apply_project(&self, project: &Project) -> Result<()> {
+        upsert_project(&self.conn, project)
+    }
+
+    /// Removes a project the sheet no longer lists; nothing is queued.
+    pub fn remove_project(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM projects WHERE id = ?1", [id])?;
         Ok(())
+    }
+
+    // ---- outbox ----
+
+    /// Every queued change, oldest first.
+    pub fn outbox(&self) -> Result<Vec<OutboxEntry>> {
+        outbox::load(&self.conn)
+    }
+
+    pub fn outbox_len(&self) -> Result<usize> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM outbox", [], |row| row.get(0))?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
+    /// The changes were sent (or are settled otherwise).
+    pub fn outbox_done(&self, ids: &[i64]) -> Result<()> {
+        self.write(|conn| {
+            let mut stmt = conn.prepare("DELETE FROM outbox WHERE id = ?1")?;
+            for id in ids {
+                stmt.execute([id])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// After sent changes are done: the sheet now has note `id` in
+    /// `sheet_project` (`"none"` for no project). A change queued while the
+    /// send was under way moves it from there.
+    pub fn outbox_rebase_note(&self, id: &str, sheet_project: &str) -> Result<()> {
+        outbox::rebase_note(&self.conn, id, sheet_project)
+    }
+
+    /// After sent changes are done: the sheet's label row named `old` is now
+    /// named `new`.
+    pub fn outbox_rebase_label(&self, old: &str, new: &str) -> Result<()> {
+        outbox::rebase_label(&self.conn, &label_key(old), &label_key(new))
+    }
+
+    /// Sending failed: one more attempt, not before `next`.
+    pub fn outbox_retry(&self, ids: &[i64], next: Timestamp) -> Result<()> {
+        self.write(|conn| {
+            let mut stmt = conn.prepare(
+                "UPDATE outbox SET attempts = attempts + 1, next_attempt_at = ?2 WHERE id = ?1",
+            )?;
+            for id in ids {
+                stmt.execute(params![id, next.to_iso()])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// When the earliest queued change may be sent.
+    pub fn outbox_next_attempt(&self) -> Result<Option<Timestamp>> {
+        let next: Option<String> =
+            self.conn
+                .query_row("SELECT MIN(next_attempt_at) FROM outbox", [], |row| {
+                    row.get(0)
+                })?;
+        Ok(next.as_deref().and_then(Timestamp::parse))
+    }
+
+    /// Removes every note, label and project (after they were moved to a
+    /// spreadsheet's database).
+    pub fn clear_data(&mut self) -> Result<()> {
+        self.write(|conn| {
+            conn.execute_batch(
+                "DELETE FROM notes; DELETE FROM labels; DELETE FROM projects; DELETE FROM outbox;",
+            )?;
+            Ok(())
+        })
     }
 
     // ---- meta ----
@@ -287,6 +446,67 @@ impl Store {
     }
 }
 
+/// Saves a user change and queues it when the database is tracked.
+fn save_tracked_note(conn: &Connection, note: &Note, tracked: bool) -> Result<()> {
+    if !tracked {
+        return upsert_note(conn, note);
+    }
+    let before: Option<Option<String>> = conn
+        .query_row(
+            "SELECT project_id FROM notes WHERE id = ?1",
+            [&note.id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?;
+    upsert_note(conn, note)?;
+    outbox::enqueue_note(
+        conn,
+        &note.id,
+        before
+            .as_ref()
+            .map(|p| p.as_deref().filter(|id| !id.is_empty())),
+        note.project_id.as_deref(),
+    )
+}
+
+/// Queues notes whose labels were rewritten by a label rename or delete.
+fn enqueue_rewritten(conn: &Connection, notes: &[(String, Option<String>)]) -> Result<()> {
+    for (id, project) in notes {
+        let project = project.as_deref();
+        outbox::enqueue_note(conn, id, Some(project), project)?;
+    }
+    Ok(())
+}
+
+fn upsert_label(conn: &Connection, label: &CustomLabel) -> Result<()> {
+    conn.execute(
+        "INSERT INTO labels(key, name, color, created_at) VALUES (?1, ?2, ?3, ?4) \n         ON CONFLICT(key) DO UPDATE SET name = excluded.name, color = excluded.color",
+        params![
+            label_key(&label.name),
+            label.name,
+            label.color.as_str(),
+            label.created_at.to_iso()
+        ],
+    )?;
+    Ok(())
+}
+
+fn upsert_project(conn: &Connection, project: &Project) -> Result<()> {
+    conn.execute(
+        "INSERT INTO projects(id, name, spreadsheet_id, role, sort_order, added_at, removed) \n         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \n         ON CONFLICT(id) DO UPDATE SET name = excluded.name, \n         spreadsheet_id = excluded.spreadsheet_id, role = excluded.role, \n         sort_order = excluded.sort_order, removed = excluded.removed",
+        params![
+            project.id,
+            project.name,
+            project.spreadsheet_id,
+            project.role.as_str(),
+            project.order,
+            project.added_at.to_iso(),
+            project.removed
+        ],
+    )?;
+    Ok(())
+}
+
 fn upsert_note(conn: &Connection, note: &Note) -> Result<()> {
     let labels = serde_json::to_string(&note.labels).unwrap_or_else(|_| "[]".to_owned());
     conn.execute(
@@ -316,25 +536,28 @@ fn upsert_note(conn: &Connection, note: &Note) -> Result<()> {
 }
 
 /// Rewrites the `labels` column of every note that carries `name`.
+/// Returns the ids and projects of the notes it changed.
 fn rewrite_note_labels(
     conn: &Connection,
     name: &str,
     change: impl Fn(&[String]) -> Vec<String>,
-) -> Result<()> {
-    let rows: Vec<(String, String)> = {
-        let mut stmt = conn.prepare("SELECT id, labels FROM notes")?;
-        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+) -> Result<Vec<(String, Option<String>)>> {
+    let rows: Vec<(String, Option<String>, String)> = {
+        let mut stmt = conn.prepare("SELECT id, project_id, labels FROM notes")?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let mut update = conn.prepare("UPDATE notes SET labels = ?2 WHERE id = ?1")?;
-    for (id, json) in rows {
+    let mut changed = Vec::new();
+    for (id, project, json) in rows {
         let labels = parse_labels(&json);
         if labels.iter().any(|l| is_same_label(l, name)) {
             let next = serde_json::to_string(&change(&labels)).unwrap_or_else(|_| "[]".to_owned());
             update.execute(params![id, next])?;
+            changed.push((id, project.filter(|p| !p.is_empty())));
         }
     }
-    Ok(())
+    Ok(changed)
 }
 
 fn parse_labels(json: &str) -> Vec<String> {

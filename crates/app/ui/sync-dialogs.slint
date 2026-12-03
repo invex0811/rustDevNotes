@@ -1,0 +1,201 @@
+import { Theme } from "theme.slint";
+import { AppState } from "state.slint";
+import { Button, SectionTitle, TextField } from "components.slint";
+import { Modal } from "dialogs.slint";
+
+component Paragraph inherits Text {
+    wrap: word-wrap;
+    font-size: Theme.font-size-body;
+    color: Theme.text-secondary;
+}
+
+component Small inherits Text {
+    wrap: word-wrap;
+    font-size: Theme.font-size-small;
+    color: Theme.text-muted;
+}
+
+component ErrorText inherits Text {
+    wrap: word-wrap;
+    font-size: Theme.font-size-small;
+    color: Theme.danger;
+    accessible-role: text;
+    accessible-live-region: assertive;
+}
+
+// Settings: the Google Sheet connection, its form, moving local notes and
+// disconnecting.
+export component SettingsDialog inherits Modal {
+    panel-width: 560px;
+    title: AppState.settings-mode == 1 ? @tr("Подключить Google Таблицу")
+        : AppState.settings-mode == 2 ? @tr("Перенести заметки в таблицу")
+        : AppState.settings-mode == 3 ? @tr("Отключить таблицу")
+        : @tr("Настройки");
+    close => {
+        if (!AppState.settings-busy) {
+            AppState.close-settings();
+        }
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        Text {
+            text: root.title;
+            font-size: 20px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+
+        // ---- overview ----
+        if AppState.settings-mode == 0: VerticalLayout {
+            spacing: 14px;
+
+            SectionTitle { text: @tr("GOOGLE ТАБЛИЦА"); }
+
+            if !AppState.sheet-connected: Paragraph {
+                text: @tr("Заметки хранятся только на этом компьютере. Подключите свою Google Таблицу, и они будут на всех ваших компьютерах и в веб-версии DevNotes. Понадобится один раз вставить в таблицу скрипт: программа даст его код и подскажет шаги.");
+            }
+
+            if AppState.sheet-connected: VerticalLayout {
+                spacing: 6px;
+                Paragraph {
+                    text: AppState.sheet-name != "" ? @tr("Подключена таблица «{}».", AppState.sheet-name) : @tr("Таблица подключена.");
+                    color: Theme.text;
+                }
+                Small { text: @tr("Состояние: {}", AppState.sync-text); }
+            }
+
+            if AppState.sync-error != "": ErrorText { text: AppState.sync-error; }
+
+            Small {
+                text: @tr("Код скрипта меняется вместе с программой. Если программа просит обновить скрипт, скопируйте код, вставьте его в Apps Script вместо старого и разверните новую версию.");
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                Button {
+                    text: @tr("Скопировать код скрипта");
+                    clicked => { AppState.copy-script(); }
+                }
+                if AppState.sheet-connected: Button {
+                    kind: 2;
+                    text: @tr("Отключить");
+                    clicked => { AppState.disconnect(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if AppState.sheet-connected: Button {
+                    kind: 1;
+                    text: @tr("Обновить сейчас");
+                    clicked => { AppState.refresh-now(); }
+                }
+                if !AppState.sheet-connected: Button {
+                    kind: 1;
+                    text: @tr("Подключить таблицу");
+                    clicked => { AppState.show-connect(); }
+                }
+            }
+        }
+
+        // ---- connect form ----
+        if AppState.settings-mode == 1: VerticalLayout {
+            spacing: 14px;
+
+            Paragraph {
+                text: @tr("1. Откройте свою Google Таблицу (или таблицу «DevNotes» от веб-версии) → «Расширения» → «Apps Script».\n2. Вставьте код скрипта вместо всего, что там есть, и впишите свой секретный ключ в строку SECRET.\n3. «Начать развертывание» → «Новое развертывание» → «Веб-приложение»: запуск от моего имени, доступ «Все». Разрешите доступ, когда Google спросит.\n4. Вставьте ниже адрес веб-приложения (он заканчивается на /exec) и тот же ключ.");
+            }
+
+            url-field := TextField {
+                placeholder: "https://script.google.com/macros/s/…/exec";
+                label: @tr("Адрес веб-приложения");
+                text <=> AppState.connect-url;
+                accepted => { key-field.focus-input(); }
+            }
+            key-field := TextField {
+                placeholder: @tr("Секретный ключ из SECRET");
+                label: @tr("Секретный ключ");
+                password: true;
+                text <=> AppState.connect-key;
+                accepted => { AppState.connect-submit(); }
+            }
+
+            if AppState.settings-busy: Small { text: AppState.settings-busy-text; }
+            if AppState.settings-error != "": ErrorText { text: AppState.settings-error; }
+
+            Small {
+                text: @tr("Адрес и ключ хранятся в Диспетчере учётных данных Windows. Подробно: docs/SETUP_SHEETS.md.");
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                Button {
+                    text: @tr("Скопировать код скрипта");
+                    clicked => { AppState.copy-script(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: @tr("Отмена");
+                    enabled: !AppState.settings-busy;
+                    clicked => { AppState.close-settings(); }
+                }
+                Button {
+                    kind: 1;
+                    text: @tr("Подключить");
+                    enabled: !AppState.settings-busy;
+                    clicked => { AppState.connect-submit(); }
+                }
+            }
+        }
+
+        // ---- move local notes ----
+        if AppState.settings-mode == 2: VerticalLayout {
+            spacing: 14px;
+            Paragraph {
+                text: AppState.migrate-text;
+                color: Theme.text;
+            }
+            Small {
+                text: @tr("«Перенести» — заметки, метки и проекты с этого компьютера уйдут в таблицу; для каждого проекта скрипт создаст свою таблицу в папке «DevNotes». «Не сейчас» — они останутся на компьютере и вернутся, если отключить таблицу.");
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: @tr("Не сейчас");
+                    clicked => { AppState.migrate-later(); }
+                }
+                Button {
+                    kind: 1;
+                    text: @tr("Перенести");
+                    clicked => { AppState.migrate-accept(); }
+                }
+            }
+        }
+
+        // ---- disconnect ----
+        if AppState.settings-mode == 3: VerticalLayout {
+            spacing: 14px;
+            Paragraph {
+                text: @tr("Адрес и ключ скрипта удалятся с этого компьютера вместе с копией таблицы в программе. Сама таблица и заметки в ней останутся в Google. Программа вернётся к заметкам, которые хранятся только на этом компьютере.");
+            }
+            if AppState.settings-busy: Small { text: AppState.settings-busy-text; }
+            if AppState.disconnect-warning != "": ErrorText { text: AppState.disconnect-warning; }
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: @tr("Отмена");
+                    enabled: !AppState.settings-busy;
+                    clicked => { AppState.close-settings(); }
+                }
+                Button {
+                    kind: 2;
+                    text: AppState.disconnect-forced ? @tr("Отключить всё равно") : @tr("Отключить");
+                    enabled: !AppState.settings-busy;
+                    clicked => { AppState.disconnect-confirm(); }
+                }
+            }
+        }
+    }
+}

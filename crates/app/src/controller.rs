@@ -3,7 +3,8 @@
 //! that are on screen.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -26,9 +27,12 @@ use devnotes_core::timestamp::note_day;
 use devnotes_core::{
     CustomLabel, LabelColor, Note, NoteColor, NoteEdit, Project, Source, Status, Timestamp,
 };
+use devnotes_sheets::{Credentials, Engine, SyncState};
 use devnotes_store::Store;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use time::{Date, UtcOffset};
+
+mod sync;
 
 use crate::grid::{self, BadgeKind, CardContent, CardInput, CardStyle, Placement, PreviewLine};
 use crate::strings;
@@ -52,6 +56,8 @@ const WATCH_MINIMIZED: Duration = Duration::from_secs(15);
 const WATCH_TICK: Duration = Duration::from_secs(1);
 /// Ticks may come a little early; a check this close to due is not skipped.
 const WATCH_SLACK: Duration = Duration::from_millis(100);
+/// How long closing the window waits for queued changes to reach Google.
+const SHUTDOWN_FLUSH: Duration = Duration::from_secs(5);
 
 /// What a measured card depends on besides the note's id.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -172,11 +178,27 @@ pub struct App {
     data_version: i64,
     last_check: Instant,
     watch_timer: Timer,
+
+    /// The program's data folder: `local.db` and the sheets' databases.
+    data_dir: PathBuf,
+    /// The connected spreadsheet; `None` means only on this computer.
+    credentials: Option<Credentials>,
+    engine: Option<Engine>,
+    sync_state: SyncState,
+    /// The last error the sync reported, for the settings dialog.
+    sync_error: String,
+    /// When the window last asked for a pull on getting focus.
+    last_focus_pull: Option<Instant>,
 }
 
 impl App {
     /// Loads the data, connects every callback and fills the window.
-    pub fn start(ui: &AppWindow, store: Store) -> anyhow::Result<Rc<RefCell<App>>> {
+    pub fn start(
+        ui: &AppWindow,
+        store: Store,
+        data_dir: PathBuf,
+        credentials: Option<Credentials>,
+    ) -> anyhow::Result<Rc<RefCell<App>>> {
         let notes = store.load_notes()?;
         let custom_labels = store.load_labels()?;
         let projects = store.load_projects()?;
@@ -250,6 +272,12 @@ impl App {
             data_version,
             last_check: Instant::now(),
             watch_timer: Timer::default(),
+            data_dir,
+            credentials,
+            engine: None,
+            sync_state: SyncState::Synced,
+            sync_error: String::new(),
+            last_focus_pull: None,
         };
         let app = Rc::new_cyclic(|this| {
             let mut app = app;
@@ -257,10 +285,12 @@ impl App {
             RefCell::new(app)
         });
         connect(ui, &app);
+        sync::install(ui, &app);
         {
             let mut a = app.borrow_mut();
             a.set_quick_hint(None);
             a.refresh();
+            a.start_sync();
             let weak = Rc::downgrade(&app);
             a.watch_timer
                 .start(TimerMode::Repeated, WATCH_TICK, move || {
@@ -273,6 +303,7 @@ impl App {
     /// Writes whatever is still waiting; called when the window closes.
     pub fn shutdown(&mut self) {
         self.flush_dialog(false);
+        self.stop_sync(SHUTDOWN_FLUSH);
     }
 
     fn ui(&self) -> Option<AppWindow> {
@@ -301,6 +332,7 @@ impl App {
         if let Err(err) = self.store.save_note(note) {
             tracing::error!(id = %note.id, "failed to save note: {err}");
         }
+        self.nudge_sync();
     }
 
     /// Edit, save and redraw in one go.
@@ -355,6 +387,8 @@ impl App {
         if let Err(err) = self.reload_external() {
             tracing::error!("failed to load changes from another process: {err}");
         }
+        // `devnotes.exe mcp` queues its changes too.
+        self.nudge_sync();
     }
 
     /// Loads everything again and updates in place, so indices into `notes`
@@ -363,6 +397,35 @@ impl App {
         let fresh = self.store.load_notes()?;
         let custom_labels = self.store.load_labels()?;
         let mut projects = self.store.load_projects()?;
+
+        // Only the sync removes rows (a note deleted by hand in the sheet).
+        let removed = {
+            let ids: HashSet<&str> = fresh.iter().map(|n| n.id.as_str()).collect();
+            let before = self.notes.len();
+            if self.notes.iter().any(|n| !ids.contains(n.id.as_str())) {
+                let keep: Vec<bool> = self
+                    .notes
+                    .iter()
+                    .map(|n| ids.contains(n.id.as_str()))
+                    .collect();
+                let mut flags = keep.iter();
+                self.notes.retain(|_| *flags.next().unwrap_or(&true));
+                let mut flags = keep.iter();
+                self.haystacks.retain(|_| *flags.next().unwrap_or(&true));
+                self.by_id = self
+                    .notes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| (n.id.clone(), i))
+                    .collect();
+                self.cards.retain(|id, _| ids.contains(id.as_str()));
+                self.undo_notes.retain(|id| ids.contains(id.as_str()));
+                if self.dialog.as_deref().is_some_and(|id| !ids.contains(id)) {
+                    self.close_dialog();
+                }
+            }
+            before - self.notes.len()
+        };
 
         let (mut added, mut changed) = (0, 0);
         for mut note in fresh {
@@ -395,12 +458,13 @@ impl App {
         let mut known = self.projects.clone();
         known.sort_by(|a, b| a.id.cmp(&b.id));
         let projects_changed = projects != known;
-        if added == 0 && changed == 0 && !labels_changed && !projects_changed {
+        if added == 0 && changed == 0 && removed == 0 && !labels_changed && !projects_changed {
             return Ok(());
         }
         tracing::info!(
             added,
             changed,
+            removed,
             labels_changed,
             projects_changed,
             "picked up changes from another process"
@@ -1982,7 +2046,8 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         ($setter:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {
             on!($setter, |$app $(, $arg)*| {
                 $app.sync_external();
-                $body
+                $body;
+                $app.nudge_sync()
             })
         };
     }

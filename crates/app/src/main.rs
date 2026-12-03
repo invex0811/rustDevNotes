@@ -12,7 +12,8 @@ mod text;
 
 use anyhow::{Context, Result};
 use devnotes_core::Timestamp;
-use devnotes_store::{LOCAL_DB_FILE, Store, daily_backup};
+use devnotes_sheets::Credentials;
+use devnotes_store::{Store, daily_backup};
 use time::UtcOffset;
 
 slint::include_modules!();
@@ -63,11 +64,31 @@ fn run(data: &std::path::Path) -> Result<()> {
             format!("failed to start the winit backend with the {RENDERER} renderer")
         })?;
 
-    let store = Store::open(&data.join(LOCAL_DB_FILE)).context("failed to open the database")?;
+    let loaded = devnotes_sheets::credentials::load(&paths::credential_account(data));
+    if let Err(err) = &loaded {
+        tracing::error!("{err}");
+    }
+    let credentials = loaded.as_ref().ok().cloned().flatten();
+    let store = open_active(data, credentials.as_ref())?;
+    // Only when the saved connection was read: a failed read must not cost
+    // the spreadsheet's database with changes not sent yet.
+    let stale = if loaded.is_ok() {
+        paths::stale_sheet_files(data, Some(store.path()))
+    } else {
+        Vec::new()
+    };
+    for stale in stale {
+        match std::fs::remove_file(&stale) {
+            Ok(()) => {
+                tracing::info!(path = %stale.display(), "removed the database of a disconnected sheet")
+            }
+            Err(err) => tracing::warn!(path = %stale.display(), "could not remove: {err}"),
+        }
+    }
     maintain(&store, data);
 
     let window = AppWindow::new().context("failed to create the main window")?;
-    let app = controller::App::start(&window, store)?;
+    let app = controller::App::start(&window, store, data.to_owned(), credentials)?;
     window.run().context("event loop failed")?;
     app.borrow_mut().shutdown();
     tracing::info!("stopped");
@@ -83,14 +104,40 @@ fn run_mcp(data: &std::path::Path) -> Result<()> {
         data = %data.display(),
         "starting MCP server"
     );
-    let result = Store::open(&data.join(LOCAL_DB_FILE))
-        .context("failed to open the database")
+    let result = open_active(data, saved_credentials(data).as_ref())
         .and_then(|store| devnotes_mcp::run_stdio(store).context("MCP server failed"));
     match &result {
         Ok(()) => tracing::info!("MCP server stopped"),
         Err(err) => tracing::error!("{err:#}"),
     }
     result
+}
+
+/// The connection saved in the Windows Credential Manager, if any. A broken
+/// entry is logged and treated as no connection.
+fn saved_credentials(data: &std::path::Path) -> Option<Credentials> {
+    match devnotes_sheets::credentials::load(&paths::credential_account(data)) {
+        Ok(credentials) => credentials,
+        Err(err) => {
+            tracing::error!("{err}");
+            None
+        }
+    }
+}
+
+/// Opens the connected spreadsheet's database, or `local.db`.
+fn open_active(data: &std::path::Path, credentials: Option<&Credentials>) -> Result<Store> {
+    let path = paths::database(data, credentials);
+    let mut store = Store::open(&path).context("failed to open the database")?;
+    if let Some(credentials) = credentials
+        && !store.is_tracked()
+    {
+        store
+            .track_sheet(&credentials.sheet_id)
+            .context("failed to mark the database as the sheet's")?;
+    }
+    tracing::info!(database = %path.display(), "database opened");
+    Ok(store)
 }
 
 /// Daily backup and removal of long-deleted notes. Failures are logged and

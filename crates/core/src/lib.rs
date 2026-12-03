@@ -13,6 +13,7 @@ pub mod note;
 pub mod project;
 pub mod quick_input;
 pub mod selectors;
+pub mod sheet_rows;
 pub mod timestamp;
 
 pub use model::{CustomLabel, LabelColor, Note, NoteColor, Project, Role, Source, Status};

@@ -281,4 +281,35 @@ export global AppState {
     callback project-dialog-save();
     callback project-dialog-remove();
     callback project-dialog-cancel();
+
+    // ---- Google Sheet sync ----
+    // 0 only on this computer, 1 synced, 2 saving, 3 offline, 4 error.
+    in property <int> sync-state: 0;
+    in property <string> sync-text: "только на этом компьютере";
+    callback sync-clicked();
+
+    // Settings: 0 overview, 1 connect form, 2 move local notes, 3 disconnect.
+    in property <bool> settings-open;
+    in property <int> settings-mode;
+    in property <bool> sheet-connected;
+    in property <string> sheet-name;
+    in property <string> sync-error;
+    in-out property <string> connect-url;
+    in-out property <string> connect-key;
+    in property <bool> settings-busy;
+    in property <string> settings-busy-text;
+    in property <string> settings-error;
+    in property <string> migrate-text;
+    in property <string> disconnect-warning;
+    in property <bool> disconnect-forced;
+    callback open-settings();
+    callback close-settings();
+    callback copy-script();
+    callback show-connect();
+    callback connect-submit();
+    callback refresh-now();
+    callback migrate-accept();
+    callback migrate-later();
+    callback disconnect();
+    callback disconnect-confirm();
 }

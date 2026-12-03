@@ -14,6 +14,7 @@ import { Sidebar } from "sidebar.slint";
 import { NotesView } from "notes-view.slint";
 import { LabelDialog, NoteDialog, ProjectDialog, Toast } from "dialogs.slint";
 import { ConfirmDeleteAllDialog, CopyDialog, PasteDialog, SelectionBar } from "ai-dialogs.slint";
+import { SettingsDialog } from "sync-dialogs.slint";
 
 export { Theme, AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem }
 
@@ -176,11 +177,6 @@ export component AppWindow inherits Window {
         y: root.height - self.height - 24px;
     }
 
-    if AppState.toast-visible: Toast {
-        x: (root.width - self.width) / 2 + Theme.sidebar-width / 2;
-        y: root.height - self.height - (AppState.selection-count > 0 ? 88px : 24px);
-    }
-
     if AppState.dialog-open: NoteDialog {
         width: root.width;
         height: root.height;
@@ -209,5 +205,16 @@ export component AppWindow inherits Window {
     if AppState.confirm-delete-all-open: ConfirmDeleteAllDialog {
         width: root.width;
         height: root.height;
+    }
+
+    if AppState.settings-open: SettingsDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    // Above the dialogs: "Код скрипта скопирован" shows over the settings.
+    if AppState.toast-visible: Toast {
+        x: (root.width - self.width) / 2 + Theme.sidebar-width / 2;
+        y: root.height - self.height - (AppState.selection-count > 0 ? 88px : 24px);
     }
 }

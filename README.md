@@ -12,7 +12,7 @@
 cargo run -p devnotes
 ```
 
-Данные программы лежат в `%APPDATA%\DevNotes`: база `local.db`, `backups\` (копия раз в день, последние 7) и `logs\`. При разработке папку переносят переменной `DEVNOTES_DATA_DIR`, например в `.devdata` (она в `.gitignore`). Чтобы попробовать программу на 1000 тестовых заметок:
+Данные программы лежат в `%APPDATA%\DevNotes`: база `local.db` (заметки без таблицы), `sheet-<id>.db` (копия подключённой Google Таблицы), `backups\` (копия раз в день, последние 7) и `logs\`. При разработке папку переносят переменной `DEVNOTES_DATA_DIR`, например в `.devdata` (она в `.gitignore`). Чтобы попробовать программу на 1000 тестовых заметок:
 
 ```powershell
 $env:DEVNOTES_DATA_DIR = "$PWD\.devdata"
@@ -27,6 +27,10 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+## Google Таблица
+
+Заметки можно синхронизировать со своей Google Таблицей через скрипт Apps Script, без проекта в Google Cloud. Как подключить: [docs/SETUP_SHEETS.md](docs/SETUP_SHEETS.md). Код скрипта: [apps-script/Code.gs](apps-script/Code.gs); тесты гоняют его в движке JavaScript Boa на подделке сервисов Google.
 
 ## Claude Code
 

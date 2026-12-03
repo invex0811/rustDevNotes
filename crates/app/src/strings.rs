@@ -149,9 +149,62 @@ pub fn project_error(error: ProjectNameError) -> &'static str {
     }
 }
 
+// ---- Google Sheet sync ----
+
+pub const SYNC_LOCAL: &str = "только на этом компьютере";
+pub const SYNC_DONE: &str = "синхронизировано";
+pub const SYNC_SAVING: &str = "сохраняю…";
+pub const SYNC_OFFLINE: &str = "нет сети, изменения сохранятся позже";
+pub const SYNC_ERROR: &str = "ошибка скрипта";
+
+pub const SCRIPT_COPIED: &str = "Код скрипта скопирован. Вставьте его в Apps Script.";
+pub const KEY_MISSING: &str = "Впишите секретный ключ: тот же, что в строке SECRET скрипта.";
+pub const CONNECT_CHECKING: &str = "Проверяю скрипт и читаю таблицу…";
+pub const CONNECTED: &str = "Таблица подключена";
+pub const DISCONNECT_SENDING: &str = "Отправляю изменения в таблицу…";
+pub const DISCONNECTED: &str = "Таблица отключена. Заметки в Google остались.";
+
+/// "Перенести 12 заметок и 2 проекта в таблицу?"
+pub fn migrate_question(notes: usize, projects: usize) -> String {
+    let notes_word = plural_ru(notes, "заметку", "заметки", "заметок");
+    if projects == 0 {
+        return format!("Перенести {notes} {notes_word} в таблицу?");
+    }
+    let projects_word = plural_ru(projects, "проект", "проекта", "проектов");
+    format!("Перенести {notes} {notes_word} и {projects} {projects_word} в таблицу?")
+}
+
+/// "Перенесено: 12 заметок. Отправляю в таблицу."
+pub fn migrated(notes: usize) -> String {
+    let word = plural_ru(notes, "заметка", "заметки", "заметок");
+    format!("Перенесено: {notes} {word}. Отправляю в таблицу.")
+}
+
+/// The warning when changes could not be sent before disconnecting.
+pub fn unsent_changes(waiting: usize, reason: &str) -> String {
+    let word = plural_ru(waiting, "изменение", "изменения", "изменений");
+    format!(
+        "Не получилось отправить {waiting} {word}: {reason} Если отключить сейчас, они не попадут в таблицу."
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migrate_question_agrees_in_number() {
+        assert_eq!(migrate_question(1, 0), "Перенести 1 заметку в таблицу?");
+        assert_eq!(
+            migrate_question(12, 2),
+            "Перенести 12 заметок и 2 проекта в таблицу?"
+        );
+        assert_eq!(
+            migrate_question(3, 5),
+            "Перенести 3 заметки и 5 проектов в таблицу?"
+        );
+        assert_eq!(migrated(21), "Перенесено: 21 заметка. Отправляю в таблицу.");
+    }
 
     #[test]
     fn dates_read_like_the_web_version() {
