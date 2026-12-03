@@ -1,0 +1,134 @@
+// Fonts are embedded into the binary by the Slint compiler.
+import "../assets/fonts/Inter-Regular.ttf";
+import "../assets/fonts/Inter-Medium.ttf";
+import "../assets/fonts/Inter-SemiBold.ttf";
+import "../assets/fonts/Inter-Bold.ttf";
+import "../assets/fonts/JetBrainsMono-Regular.ttf";
+import "../assets/fonts/JetBrainsMono-Medium.ttf";
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { HeaderButton, SearchField, SegmentedSwitch } from "components.slint";
+import { Sidebar } from "sidebar.slint";
+
+export { Theme }
+
+export component AppWindow inherits Window {
+    title: "DevNotes";
+    icon: Icons.app;
+    min-width: 960px;
+    min-height: 600px;
+    preferred-width: 1440px;
+    preferred-height: 820px;
+    background: Theme.window-bg;
+    default-font-family: Theme.font-text;
+    default-font-size: Theme.font-size-body;
+
+    // Area titles, indexed like Sidebar.current-section.
+    property <[string]> section-titles: [@tr("Все заметки"), @tr("Входящие"), @tr("Архив"), @tr("На проверку")];
+
+    // Header buttons drop their labels when the full row no longer fits.
+    // Set imperatively on resize: a plain binding would form a loop, because
+    // the window's own size constraints come from this layout.
+    property <length> compact-below: 1360px;
+    property <bool> compact-header: false;
+    changed width => {
+        root.compact-header = self.width < root.compact-below;
+    }
+
+    HorizontalLayout {
+        sidebar := Sidebar { }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-top: 24px;
+            padding-bottom: 24px;
+            spacing: 24px;
+
+            // Header
+            HorizontalLayout {
+                spacing: 14px;
+
+                Text {
+                    text: root.section-titles[sidebar.current-section];
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                    min-width: 100px;
+                    font-size: Theme.font-size-title;
+                    font-weight: 700;
+                    color: Theme.text;
+                    accessible-role: text;
+                }
+
+                search := SearchField {
+                    placeholder: @tr("Поиск: текст и решения");
+                    min-width: 160px;
+                    horizontal-stretch: 1;
+                }
+
+                SegmentedSwitch {
+                    first: @tr("Сетка");
+                    second: @tr("Доска");
+                }
+
+                HeaderButton {
+                    text: @tr("Вставить от ИИ");
+                    icon: Icons.clipboard-paste;
+                    compact: root.compact-header;
+                }
+
+                HeaderButton {
+                    text: @tr("Скопировать для ИИ");
+                    icon: Icons.copy;
+                    compact: root.compact-header;
+                }
+
+                // Sharing needs a connected Google Sheet, so it is disabled
+                // in local mode.
+                HeaderButton {
+                    text: @tr("Поделиться");
+                    icon: Icons.user-plus;
+                    compact: root.compact-header;
+                    enabled: false;
+                }
+            }
+
+            // Content placeholder until the notes grid lands in stage 1.
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.radius-card;
+                border-width: 1px;
+                border-color: Theme.divider;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+
+                    Text {
+                        text: @tr("Здесь будут заметки");
+                        horizontal-alignment: center;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.text-secondary;
+                    }
+                    Text {
+                        text: @tr("Съешь же ещё этих мягких французских булок, да выпей чаю.");
+                        horizontal-alignment: center;
+                        font-size: Theme.font-size-body;
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: "0123456789 · БАГ 1. ИДЕЯ 2. В разработке · 3 дек";
+                        horizontal-alignment: center;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.font-size-mono;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+        }
+    }
+}

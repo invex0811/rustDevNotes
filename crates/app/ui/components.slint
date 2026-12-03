@@ -1,0 +1,311 @@
+import { Theme } from "theme.slint";
+
+// Small square icon tinted with a theme color.
+export component Icon inherits Image {
+    in property <color> tint: Theme.text-secondary;
+    width: Theme.icon-size;
+    height: Theme.icon-size;
+    colorize: root.tint;
+    image-fit: contain;
+    accessible-role: none;
+}
+
+// Uppercase monospace caption above a sidebar group ("ПРОЕКТЫ").
+export component SectionTitle inherits Text {
+    font-family: Theme.font-mono;
+    font-size: Theme.font-size-caption;
+    letter-spacing: 1.5px;
+    color: Theme.text-muted;
+    accessible-role: text;
+}
+
+// Counter at the right edge of a sidebar row. `highlight` draws the accent
+// pill used by "На проверку" when there is something to review.
+export component Counter inherits Rectangle {
+    in property <int> value;
+    in property <bool> highlight;
+    width: max(20px, label.preferred-width + 12px);
+    height: 20px;
+    border-radius: self.height / 2;
+    background: root.highlight ? Theme.accent : transparent;
+    label := Text {
+        text: root.value;
+        font-family: Theme.font-mono;
+        font-size: Theme.font-size-mono;
+        font-weight: root.highlight ? 600 : 400;
+        color: root.highlight ? Theme.on-accent : Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// One row of the sidebar: section, project, status or label.
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <int> count;
+    in property <bool> show-count: true;
+    in property <bool> selected;
+    in property <bool> highlight-count;
+    // Leading marker: a round dot for statuses, a square for labels.
+    in property <color> marker-color: transparent;
+    in property <bool> square-marker;
+    in property <image> icon;
+    in property <bool> shared;
+    in property <bool> muted;
+    callback clicked;
+
+    height: Theme.nav-item-height;
+    border-radius: Theme.radius-control;
+    background: root.selected ? Theme.selected-bg : touch.has-hover || focus.has-focus ? Theme.hover-bg : transparent;
+    animate background { duration: Theme.hover-duration; }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        if root.marker-color != transparent: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: root.square-marker ? 2px : 4px;
+                background: root.marker-color;
+            }
+        }
+
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                tint: root.muted ? Theme.text-muted : Theme.text-secondary;
+            }
+        }
+
+        Text {
+            text: root.text;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: Theme.font-size-nav;
+            font-weight: root.selected ? 600 : 500;
+            color: root.muted ? Theme.text-muted : Theme.text;
+        }
+
+        if root.shared: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("../assets/icons/lucide/users.svg");
+                tint: Theme.text-muted;
+                width: 14px;
+                height: 14px;
+            }
+        }
+
+        if root.show-count: VerticalLayout {
+            alignment: center;
+            Counter {
+                value: root.count;
+                highlight: root.highlight-count && root.count > 0;
+            }
+        }
+    }
+
+    // Visible keyboard focus ring.
+    if focus.has-focus: Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+}
+
+// Bordered header button with an icon and a label. In compact mode only the
+// icon is shown and the label moves to the tooltip-free accessible label.
+export component HeaderButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> compact;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    horizontal-stretch: 0;
+    height: Theme.control-height;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.accent : Theme.border;
+    background: root.enabled && touch.has-hover ? Theme.hover-bg : Theme.panel-bg;
+    opacity: root.enabled ? 1.0 : 0.45;
+    animate background { duration: Theme.hover-duration; }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: root.compact ? 12px : 14px;
+        padding-right: root.compact ? 12px : 16px;
+        spacing: 8px;
+        alignment: center;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                tint: Theme.text;
+            }
+        }
+
+        if !root.compact: Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: Theme.font-size-body;
+            font-weight: 600;
+            color: Theme.text;
+        }
+    }
+}
+
+// Two-segment switch "Сетка / Доска".
+export component SegmentedSwitch inherits Rectangle {
+    in property <string> first;
+    in property <string> second;
+    in-out property <int> current: 0;
+
+    horizontal-stretch: 0;
+    height: Theme.control-height;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.panel-bg;
+    accessible-role: tab-list;
+
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+
+        for label[index] in [root.first, root.second]: Rectangle {
+            border-radius: Theme.radius-control - 2px;
+            background: root.current == index ? Theme.segment-selected-bg : seg-touch.has-hover ? Theme.hover-bg : transparent;
+            animate background { duration: Theme.hover-duration; }
+            accessible-role: tab;
+            accessible-label: label;
+            accessible-item-selected: root.current == index;
+            accessible-action-default => { root.current = index; }
+
+            seg-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.current = index; }
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                Text {
+                    text: label;
+                    vertical-alignment: center;
+                    font-size: Theme.font-size-body;
+                    font-weight: 600;
+                    color: root.current == index ? Theme.text : Theme.text-secondary;
+                }
+            }
+        }
+    }
+}
+
+// Search box: icon, single-line input and a placeholder.
+export component SearchField inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text <=> input.text;
+
+    forward-focus: input;
+    height: Theme.control-height;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: Theme.panel-bg;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("../assets/icons/lucide/search.svg");
+                tint: Theme.text-muted;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+
+            if input.text == "": Text {
+                width: 100%;
+                height: 100%;
+                text: root.placeholder;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.font-size-body;
+                color: Theme.text-muted;
+                accessible-role: none;
+            }
+
+            input := TextInput {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                single-line: true;
+                font-size: Theme.font-size-body;
+                color: Theme.text;
+                selection-background-color: Theme.accent.with-alpha(0.35);
+                selection-foreground-color: Theme.text;
+                accessible-role: text-input;
+                accessible-label: root.placeholder;
+            }
+        }
+    }
+}

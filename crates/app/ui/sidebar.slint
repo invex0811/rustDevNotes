@@ -1,0 +1,201 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Icon, NavItem, SectionTitle } from "components.slint";
+
+// Left panel: sections, projects, statuses, labels, sync state and settings.
+// Stage 0 renders the static shell; data and actions arrive in stage 1.
+export component Sidebar inherits Rectangle {
+    in-out property <int> current-section: 0;
+    callback settings-clicked;
+
+    width: Theme.sidebar-width;
+    background: Theme.sidebar-bg;
+    accessible-role: groupbox;
+    accessible-label: @tr("Боковая панель");
+
+    // Right border
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.divider;
+    }
+
+    VerticalLayout {
+        padding-top: 20px;
+        padding-bottom: 12px;
+        spacing: 0;
+
+        // Logo
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 14px;
+            padding-bottom: 18px;
+            spacing: 10px;
+            alignment: start;
+
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 6px;
+                background: Theme.accent;
+                Icon {
+                    source: Icons.code-xml;
+                    tint: Theme.on-accent;
+                    width: 16px;
+                    height: 16px;
+                }
+            }
+
+            Text {
+                text: "DevNotes";
+                vertical-alignment: center;
+                font-family: Theme.font-mono;
+                font-size: 18px;
+                font-weight: 500;
+                color: Theme.text;
+                accessible-role: none;
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 2px;
+                alignment: start;
+
+                NavItem {
+                    text: @tr("Все заметки");
+                    selected: root.current-section == 0;
+                    clicked => { root.current-section = 0; }
+                }
+                NavItem {
+                    text: @tr("Входящие");
+                    selected: root.current-section == 1;
+                    clicked => { root.current-section = 1; }
+                }
+                NavItem {
+                    text: @tr("Архив");
+                    selected: root.current-section == 2;
+                    clicked => { root.current-section = 2; }
+                }
+                NavItem {
+                    text: @tr("На проверку");
+                    highlight-count: true;
+                    selected: root.current-section == 3;
+                    clicked => { root.current-section = 3; }
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-top: 22px;
+                    padding-bottom: 8px;
+                    SectionTitle { text: @tr("ПРОЕКТЫ"); }
+                }
+                NavItem {
+                    text: @tr("Новый проект");
+                    icon: Icons.plus;
+                    muted: true;
+                    show-count: false;
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-top: 22px;
+                    padding-bottom: 8px;
+                    SectionTitle { text: @tr("СТАТУС"); }
+                }
+                NavItem {
+                    text: @tr("Новое");
+                    marker-color: Theme.status-new;
+                }
+                NavItem {
+                    text: @tr("В разработке");
+                    marker-color: Theme.status-wip;
+                }
+                NavItem {
+                    text: @tr("Готово");
+                    marker-color: Theme.status-done;
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-top: 22px;
+                    padding-bottom: 8px;
+                    SectionTitle { text: @tr("МЕТКИ"); }
+                }
+                NavItem {
+                    text: @tr("Идея");
+                    marker-color: Theme.label-idea;
+                    square-marker: true;
+                }
+                NavItem {
+                    text: @tr("Баг");
+                    marker-color: Theme.label-bug;
+                    square-marker: true;
+                }
+                NavItem {
+                    text: @tr("Фикс");
+                    marker-color: Theme.label-fix;
+                    square-marker: true;
+                }
+                NavItem {
+                    text: @tr("Своя метка");
+                    icon: Icons.plus;
+                    muted: true;
+                    show-count: false;
+                }
+            }
+        }
+
+        // Bottom: sync indicator and settings
+        VerticalLayout {
+            vertical-stretch: 0;
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            spacing: 2px;
+
+            Rectangle {
+                height: 1px;
+                background: Theme.divider;
+            }
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-top: 10px;
+                padding-bottom: 6px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: Icons.hard-drive;
+                        tint: Theme.text-muted;
+                    }
+                }
+                Text {
+                    text: @tr("только на этом компьютере");
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.font-size-mono;
+                    color: Theme.text-muted;
+                    accessible-role: text;
+                    accessible-label: @tr("Синхронизация: только на этом компьютере");
+                }
+            }
+
+            NavItem {
+                text: @tr("Настройки");
+                icon: Icons.settings;
+                show-count: false;
+                clicked => { root.settings-clicked(); }
+            }
+        }
+    }
+}
