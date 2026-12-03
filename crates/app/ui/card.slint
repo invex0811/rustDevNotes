@@ -1,27 +1,92 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { CardData } from "state.slint";
-import { CheckBox, Icon } from "components.slint";
+import { AppState, CardData } from "state.slint";
+import { Button, CheckBox, Icon } from "components.slint";
+
+// The selection box in the top left corner: shown on hover, while notes are
+// selected, and on a selected card.
+component SelectBox inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    out property <bool> hovered: touch.has-hover;
+    callback toggled;
+
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    border-width: root.checked ? 0 : 1.5px;
+    border-color: touch.has-hover ? Theme.text : Theme.text-muted;
+    background: root.checked ? Theme.accent : Theme.panel-bg;
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    accessible-action-default => { root.toggled(); }
+
+    if root.checked: Icon {
+        source: Icons.check;
+        width: 14px;
+        height: 14px;
+        tint: Theme.on-accent;
+    }
+
+    touch := TouchArea {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
 
 // One note card. Every line, badge and checkbox sits where the Rust layout
 // put it (see src/grid.rs), so the card height is known before drawing.
+// `data.style`: 0 grid, 1 board (can be dragged to another column), 2 review.
 export component NoteCard inherits Rectangle {
     in property <CardData> data;
     in property <string> status-hint;
+    // Step between board columns, to tell which column the pointer is over.
+    in property <length> column-step;
     callback open();
     callback cycle-status();
     callback toggle-check(int);
 
     property <length> pad: 16px;
+    property <bool> board: root.data.style == 1;
+    property <bool> review: root.data.style == 2;
+    property <bool> dragging: root.board && AppState.drag-id == root.data.id;
+    // Ctrl was held when the press started: the click selects.
+    property <bool> ctrl-press;
+    // The press turned into a drag: the release must not open the card.
+    property <bool> moved-press;
 
     background: Theme.note-color(root.data.color);
     border-radius: Theme.radius-card;
-    border-width: 1px;
-    border-color: touch.has-hover || focus.has-focus ? Theme.text-muted.with-alpha(0.5) : Theme.border;
+    border-width: root.data.selected ? 1.5px : 1px;
+    border-color: root.data.selected ? Theme.accent
+        : touch.has-hover || focus.has-focus || root.dragging ? Theme.text-muted.with-alpha(0.5) : Theme.border;
     animate border-color { duration: Theme.hover-duration; }
+    drop-shadow-blur: root.dragging ? 24px : 0;
+    drop-shadow-offset-y: root.dragging ? 8px : 0;
+    drop-shadow-color: #000000a0;
     accessible-role: button;
     accessible-label: root.data.title-text;
+    accessible-description: root.board ? @tr("Стрелки влево и вправо переносят карточку в другую колонку") : "";
     accessible-action-default => { root.open(); }
+
+    function activate() {
+        if (!root.review && (root.ctrl-press || AppState.selection-count > 0)) {
+            AppState.toggle-select(root.data.id);
+        } else {
+            root.open();
+        }
+    }
+
+    function move-to(column: int) {
+        if (column >= 0 && column <= 2 && column != root.data.status) {
+            AppState.board-drop(root.data.id, column);
+        }
+    }
 
     focus := FocusScope {
         key-pressed(event) => {
@@ -29,21 +94,78 @@ export component NoteCard inherits Rectangle {
                 root.open();
                 return accept;
             }
+            if (root.board && event.text == Key.LeftArrow) {
+                root.move-to(root.data.status - 1);
+                return accept;
+            }
+            if (root.board && event.text == Key.RightArrow) {
+                root.move-to(root.data.status + 1);
+                return accept;
+            }
             reject
         }
     }
 
     touch := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.ctrl-press = event.modifiers.control;
+                root.moved-press = false;
+            }
+            if (event.kind == PointerEventKind.up && root.dragging) {
+                if (AppState.drag-target >= 0 && AppState.drag-target != root.data.status) {
+                    AppState.board-drop(root.data.id, AppState.drag-target);
+                }
+                AppState.drag-id = "";
+                AppState.drag-from = -1;
+                AppState.drag-target = -1;
+                AppState.drag-dx = 0;
+                AppState.drag-dy = 0;
+            }
+            if (event.kind == PointerEventKind.cancel && root.dragging) {
+                AppState.drag-id = "";
+                AppState.drag-from = -1;
+                AppState.drag-target = -1;
+                AppState.drag-dx = 0;
+                AppState.drag-dy = 0;
+            }
+        }
+        // The card follows the pointer: the offset grows by how far the
+        // pointer left its pressed spot inside the (already moved) card.
+        moved => {
+            if (!root.board || !self.pressed) {
+                return;
+            }
+            if (!root.dragging) {
+                if (abs(self.mouse-x - self.pressed-x) < 6px && abs(self.mouse-y - self.pressed-y) < 6px) {
+                    return;
+                }
+                root.moved-press = true;
+                AppState.drag-id = root.data.id;
+                AppState.drag-from = root.data.status;
+                AppState.drag-dx = 0;
+                AppState.drag-dy = 0;
+            }
+            AppState.drag-dx += self.mouse-x - self.pressed-x;
+            AppState.drag-dy += self.mouse-y - self.pressed-y;
+            if (root.column-step > 0) {
+                AppState.drag-target = max(0, min(2, floor((root.data.x + AppState.drag-dx + self.pressed-x) / root.column-step)));
+            }
+        }
         clicked => {
+            if (root.moved-press) {
+                root.moved-press = false;
+                return;
+            }
             focus.focus();
-            root.open();
+            root.activate();
         }
     }
 
     for line[i] in root.data.title-lines: Text {
         x: root.pad;
-        y: root.pad + i * 20px;
+        y: root.data.title-y + i * 20px;
         width: root.width - 2 * root.pad - (root.data.pinned ? 24px : 0);
         height: 20px;
         text: line;
@@ -57,7 +179,7 @@ export component NoteCard inherits Rectangle {
 
     if root.data.pinned: Icon {
         x: root.width - root.pad - 16px;
-        y: root.pad + 2px;
+        y: root.data.title-y + 2px;
         source: Icons.pin;
         tint: Theme.accent;
     }
@@ -98,17 +220,45 @@ export component NoteCard inherits Rectangle {
         }
     }
 
+    // "Как починил: …"
+    if root.data.solution-lines.length > 0: Rectangle {
+        x: root.pad;
+        y: root.data.solution-y;
+        width: root.width - 2 * root.pad;
+        height: root.data.solution-height;
+        border-radius: Theme.radius-control;
+        background: Theme.label-fix.with-alpha(0.1);
+        accessible-role: text;
+        accessible-label: @tr("Как починил");
+
+        for line[i] in root.data.solution-lines: Text {
+            x: 12px;
+            y: 8px + i * 20px;
+            width: parent.width - 24px;
+            height: 20px;
+            text: line;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 14px;
+            color: Theme.text-secondary;
+            accessible-role: none;
+        }
+    }
+
     for badge in root.data.badges: badge-box := Rectangle {
         x: root.pad + badge.x;
         y: root.data.badges-y + badge.y;
         width: badge.width;
         height: 24px;
         property <bool> is-status: badge.status >= 0;
-        property <color> tone: self.is-status ? Theme.status-color(badge.status) : Theme.tag-color(badge.color);
+        property <bool> is-ai: badge.status == -2;
+        property <color> tone: self.is-status ? Theme.status-color(badge.status)
+            : self.is-ai ? Theme.accent : Theme.tag-color(badge.color);
         border-radius: self.is-status ? 12px : 5px;
-        border-width: self.is-status ? 1px : 0;
+        border-width: self.is-status || self.is-ai ? 1px : 0;
         border-color: self.tone;
-        background: self.tone.with-alpha(self.is-status && status-touch.has-hover ? 0.24 : Theme.badge-bg-alpha);
+        background: self.is-ai ? transparent
+            : self.tone.with-alpha(self.is-status && status-touch.has-hover ? 0.24 : Theme.badge-bg-alpha);
         accessible-role: none;
 
         // Accessibility roles must be constant, so each kind gets its own node.
@@ -152,17 +302,70 @@ export component NoteCard inherits Rectangle {
         }
     }
 
+    // Footer; on the board the date sits at the right end of the labels row
+    // and gives way to "Открыть" on hover, as in the mockup.
     Text {
         x: root.pad;
         y: root.data.footer-y;
         width: root.width - 2 * root.pad;
         height: 16px;
         text: root.data.footer;
+        horizontal-alignment: root.data.footer-right ? right : left;
         vertical-alignment: center;
         overflow: elide;
         font-family: Theme.font-mono;
         font-size: 12px;
         color: Theme.text-muted;
+        opacity: root.board && touch.has-hover && !root.dragging ? 0 : 1;
         accessible-role: text;
+    }
+
+    if root.board && touch.has-hover && !root.dragging: Rectangle {
+        x: root.width - root.pad - self.width;
+        y: root.data.footer-y - 2px;
+        width: open-text.preferred-width;
+        height: 20px;
+        open-text := Text {
+            text: @tr("Открыть");
+            vertical-alignment: center;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.accent;
+            accessible-role: none;
+        }
+        Rectangle {
+            y: parent.height - 2px;
+            height: 1px;
+            background: Theme.accent;
+        }
+    }
+
+    // "Принять" and "Удалить" on review cards.
+    if root.review: HorizontalLayout {
+        x: root.pad;
+        y: root.data.buttons-y;
+        width: root.width - 2 * root.pad;
+        height: 40px;
+        spacing: 12px;
+        Button {
+            kind: 3;
+            horizontal-stretch: 1;
+            text: @tr("Принять");
+            clicked => { AppState.accept-note(root.data.id); }
+        }
+        Button {
+            text: @tr("Удалить");
+            clicked => { AppState.delete-note(root.data.id); }
+        }
+    }
+
+    // Always there (for the keyboard and screen readers), visible on hover.
+    if !root.review: select-box := SelectBox {
+        opacity: touch.has-hover || self.hovered || focus.has-focus || AppState.selection-count > 0 || root.data.selected ? 1 : 0;
+        x: -8px;
+        y: -8px;
+        checked: root.data.selected;
+        label: @tr("Выбрать заметку");
+        toggled => { AppState.toggle-select(root.data.id); }
     }
 }

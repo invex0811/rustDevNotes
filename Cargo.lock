@@ -943,6 +943,7 @@ name = "devnotes"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "devnotes-core",
  "devnotes-store",
  "slint",
@@ -960,6 +961,7 @@ dependencies = [
 name = "devnotes-core"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "time",
  "uuid",
 ]

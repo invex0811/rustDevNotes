@@ -21,6 +21,9 @@ renderer-skia = ["slint/renderer-skia"]
 
 [dependencies]
 anyhow.workspace = true
+# Already in the tree through Slint; used for "Скопировать для ИИ" and
+# "Вставить от ИИ".
+arboard = { version = "3.7.0", default-features = false }
 devnotes-core.workspace = true
 devnotes-store.workspace = true
 slint = { workspace = true, features = ["std", "compat-1-2", "accessibility", "backend-winit"] }

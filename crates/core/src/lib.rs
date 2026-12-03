@@ -2,6 +2,9 @@
 //! and view selection. Shared by the window and the MCP server, so both
 //! follow the same rules and data format.
 
+pub mod ai_import;
+pub mod ai_text;
+pub mod bugs;
 pub mod checklist;
 pub mod labels;
 pub mod limits;

@@ -1,0 +1,616 @@
+import { ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { AppState, DialogLabel } from "state.slint";
+import { Button, CheckBox, Chip, EditKeys, Icon, IconButton, LabelBadge, SectionTitle } from "components.slint";
+import { Modal } from "dialogs.slint";
+
+// Dialog title with the close button.
+component DialogHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> lead;
+    callback close();
+
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 8px;
+        Text {
+            text: root.title;
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        Text {
+            text: root.lead;
+            wrap: word-wrap;
+            font-size: 15px;
+            color: Theme.text-secondary;
+        }
+    }
+    VerticalLayout {
+        alignment: start;
+        IconButton {
+            icon: Icons.x;
+            label: @tr("Закрыть");
+            clicked => { root.close(); }
+        }
+    }
+}
+
+// Number of a step in "Вставить от ИИ".
+component StepNumber inherits Rectangle {
+    in property <string> text;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: Theme.selected-bg;
+    Text {
+        text: root.text;
+        font-family: Theme.font-mono;
+        font-size: 14px;
+        font-weight: 500;
+        color: Theme.text;
+    }
+}
+
+// A framed block of a dialog.
+component Section inherits Rectangle {
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.divider;
+    background: Theme.card-bg.with-alpha(0.5);
+}
+
+// A row of label badges that is cut off when it does not fit.
+component Badges inherits Rectangle {
+    in property <[DialogLabel]> labels;
+    clip: true;
+    HorizontalLayout {
+        alignment: end;
+        spacing: 6px;
+        for label in root.labels: LabelBadge {
+            text: label.name;
+            tone: label.color;
+        }
+    }
+}
+
+// A multi-line monospace field with the Russian-layout shortcuts.
+component MonoEdit inherits TextEdit {
+    font-family: Theme.font-mono;
+    font-size: 13px;
+    wrap: word-wrap;
+    key-pressed(event) => {
+        let action = EditKeys.action(event);
+        if (action == 1) { self.select-all(); return accept; }
+        if (action == 2) { self.copy(); return accept; }
+        if (action == 3) { self.paste(); return accept; }
+        if (action == 4) { self.cut(); return accept; }
+        if (action == 5) { self.undo(); return accept; }
+        if (action == 6) { self.redo(); return accept; }
+        reject
+    }
+}
+
+// "Скопировать для ИИ": the notes, a check box for each, and the text that
+// goes to the clipboard.
+export component CopyDialog inherits Modal {
+    panel-width: 760px;
+    title: @tr("Скопировать для ИИ");
+    close => { AppState.copy-cancel(); }
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 14px;
+
+        DialogHeader {
+            title: root.title;
+            lead: @tr("Выбранные заметки собираются в один текст. Вставьте его в чат с ИИ как задачу.");
+            close => { AppState.copy-cancel(); }
+        }
+
+        SectionTitle {
+            text: AppState.copy-count-text;
+        }
+
+        if AppState.copy-items.length > 0: Section {
+            height: min(AppState.copy-items.length, 4) * 46px + 2px;
+            ListView {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                for item[i] in AppState.copy-items: Rectangle {
+                    height: 46px;
+                    background: row-touch.has-hover ? Theme.hover-bg : transparent;
+                    accessible-role: checkbox;
+                    accessible-checked: item.checked;
+                    accessible-label: item.title;
+                    accessible-action-default => { AppState.copy-toggle(i); }
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppState.copy-toggle(i); }
+                    }
+                    if i > 0: Rectangle {
+                        y: 0;
+                        height: 1px;
+                        background: Theme.divider;
+                    }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            CheckBox {
+                                checked: item.checked;
+                                label: item.title;
+                                toggled => { AppState.copy-toggle(i); }
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: item.title;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            font-size: 15px;
+                            color: item.checked ? Theme.text : Theme.text-muted;
+                            accessible-role: none;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Badges {
+                                height: 24px;
+                                max-width: 220px;
+                                labels: item.labels;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionTitle {
+            text: @tr("ЧТО ПОПАДЁТ В БУФЕР");
+        }
+
+        if AppState.copy-can-copy: MonoEdit {
+            min-height: 140px;
+            preferred-height: 320px;
+            vertical-stretch: 1;
+            read-only: true;
+            text: AppState.copy-preview;
+        }
+        if !AppState.copy-can-copy: Section {
+            min-height: 100px;
+            vertical-stretch: 1;
+            Text {
+                text: AppState.copy-empty-text;
+                font-size: Theme.font-size-body;
+                color: Theme.text-muted;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Баги идут первыми, затем идеи.");
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.font-size-body;
+                color: Theme.text-muted;
+            }
+            Button {
+                text: @tr("Отмена");
+                clicked => { AppState.copy-cancel(); }
+            }
+            Button {
+                kind: 1;
+                icon: Icons.copy;
+                enabled: AppState.copy-can-copy;
+                text: @tr("Скопировать текст");
+                clicked => { AppState.copy-confirm(); }
+            }
+        }
+    }
+}
+
+// "Вставить от ИИ": the instruction, the answer, the recognised cards.
+export component PasteDialog inherits Modal {
+    panel-width: 780px;
+    title: @tr("Вставить от ИИ");
+    close => { AppState.paste-cancel(); }
+
+    init => {
+        answer.focus();
+    }
+
+    VerticalLayout {
+        padding: 28px;
+        spacing: 14px;
+
+        DialogHeader {
+            title: root.title;
+            lead: @tr("Попросите любой ИИ выдать результат в формате DevNotes, вставьте ответ, и он станет карточками.");
+            close => { AppState.paste-cancel(); }
+        }
+
+        // 1. The instruction
+        Section {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        StepNumber { text: "1"; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 4px;
+                        Text {
+                            text: @tr("Дайте ИИ инструкцию");
+                            font-size: 16px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: @tr("Добавьте её к своему запросу, например «найди баги в этом коде».");
+                            wrap: word-wrap;
+                            font-size: Theme.font-size-body;
+                            color: Theme.text-secondary;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            icon: Icons.copy;
+                            text: @tr("Скопировать инструкцию");
+                            clicked => { AppState.paste-copy-instruction(); }
+                        }
+                    }
+                }
+                if AppState.paste-instruction-copied: Text {
+                    text: @tr("Инструкция скопирована. Добавьте её к запросу в ИИ.");
+                    wrap: word-wrap;
+                    font-size: Theme.font-size-small;
+                    color: Theme.accent;
+                    accessible-role: text;
+                    accessible-live-region: polite;
+                }
+            }
+        }
+
+        // 2. The answer
+        Section {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        StepNumber { text: "2"; }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: @tr("Вставьте ответ ИИ целиком");
+                        vertical-alignment: center;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Button {
+                        icon: Icons.clipboard-paste;
+                        text: @tr("Вставить из буфера");
+                        clicked => { AppState.paste-from-clipboard(); }
+                    }
+                }
+                answer := MonoEdit {
+                    min-height: 90px;
+                    preferred-height: 170px;
+                    vertical-stretch: 1;
+                    placeholder-text: @tr("Вставьте сюда весь ответ, вместе с блоком json");
+                    text <=> AppState.paste-text;
+                    edited(text) => { AppState.paste-edited(text); }
+                }
+            }
+        }
+
+        // 3. What was recognised
+        if AppState.paste-text != "": Section {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        StepNumber { text: "3"; }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: AppState.paste-error != "" ? @tr("Не получилось распознать карточки") : AppState.paste-title;
+                        vertical-alignment: center;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                }
+
+                if AppState.paste-error != "": VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: AppState.paste-error;
+                        wrap: word-wrap;
+                        font-size: Theme.font-size-body;
+                        color: Theme.danger;
+                        accessible-role: text;
+                        accessible-live-region: polite;
+                    }
+                    Text {
+                        text: @tr("Скопируйте инструкцию ещё раз, добавьте её к запросу и вставьте сюда новый ответ ИИ целиком.");
+                        wrap: word-wrap;
+                        font-size: Theme.font-size-body;
+                        color: Theme.text-secondary;
+                    }
+                }
+
+                if AppState.paste-error == "": Rectangle {
+                    height: min(AppState.paste-items.length, 3) * 44px + 2px;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.divider;
+                    ListView {
+                        x: 1px;
+                        y: 1px;
+                        width: parent.width - 2px;
+                        height: parent.height - 2px;
+                        for item[i] in AppState.paste-items: Rectangle {
+                            height: 44px;
+                            accessible-role: list-item;
+                            accessible-label: item.title;
+                            if i > 0: Rectangle {
+                                y: 0;
+                                height: 1px;
+                                background: Theme.divider;
+                            }
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 12px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: item.title;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    font-size: 15px;
+                                    color: Theme.text;
+                                    accessible-role: none;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Badges {
+                                        height: 24px;
+                                        max-width: 260px;
+                                        labels: item.labels;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if AppState.paste-error == "": VerticalLayout {
+                    spacing: 4px;
+                    for notice in AppState.paste-notices: Text {
+                        text: notice;
+                        wrap: word-wrap;
+                        font-size: Theme.font-size-small;
+                        color: Theme.text-secondary;
+                    }
+                }
+
+                if AppState.paste-error == "": HorizontalLayout {
+                    height: 32px;
+                    spacing: 10px;
+                    Text {
+                        text: @tr("В проект:");
+                        vertical-alignment: center;
+                        font-size: Theme.font-size-body;
+                        color: Theme.text-muted;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        accessible-role: radio-group;
+                        accessible-label: @tr("В проект");
+                        HorizontalLayout {
+                            x: 0;
+                            y: 0;
+                            height: parent.height;
+                            spacing: 8px;
+                            alignment: start;
+                            for chip in AppState.quick-projects: Chip {
+                                text: chip.name;
+                                selected: chip.id == AppState.paste-project-id;
+                                clicked => { AppState.paste-select-project(chip.id); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Карточки попадут в «На проверку».");
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.font-size-body;
+                color: Theme.text-muted;
+            }
+            Button {
+                text: @tr("Отмена");
+                clicked => { AppState.paste-cancel(); }
+            }
+            Button {
+                kind: 1;
+                enabled: AppState.paste-count > 0;
+                text: AppState.paste-count > 0 ? @tr("Добавить на проверку ({})", AppState.paste-count) : @tr("Добавить на проверку");
+                clicked => { AppState.paste-submit(); }
+            }
+        }
+    }
+}
+
+// "Удалить все" in "На проверку" asks first.
+export component ConfirmDeleteAllDialog inherits Modal {
+    panel-width: 460px;
+    title: @tr("Удалить все карточки на проверке?");
+    close => { AppState.cancel-delete-all(); }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        Text {
+            text: root.title;
+            wrap: word-wrap;
+            font-size: 20px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        Text {
+            text: @tr("Карточки исчезнут из «На проверку». Вернуть их можно кнопкой «Отменить» в течение 5 секунд.");
+            wrap: word-wrap;
+            font-size: Theme.font-size-body;
+            color: Theme.text-secondary;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            Button {
+                text: @tr("Отмена");
+                clicked => { AppState.cancel-delete-all(); }
+            }
+            Button {
+                kind: 2;
+                text: @tr("Удалить все");
+                clicked => { AppState.confirm-delete-all(); }
+            }
+        }
+    }
+}
+
+// A borderless button of the selection bar.
+component BarButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> tone: Theme.text;
+    callback clicked;
+
+    height: 40px;
+    width: row.preferred-width;
+    border-radius: Theme.radius-control;
+    background: touch.has-hover || focus.has-focus ? Theme.hover-bg : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                tint: root.tone;
+            }
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: 15px;
+            font-weight: 600;
+            color: root.tone;
+        }
+    }
+}
+
+// "Выбрано N" at the bottom of the window while notes are selected.
+export component SelectionBar inherits Rectangle {
+    height: 52px;
+    width: row.preferred-width;
+    border-radius: Theme.radius-card;
+    background: Theme.card-bg;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: #000000a0;
+    accessible-role: groupbox;
+    accessible-label: @tr("Выбрано: {}", AppState.selection-count);
+
+    // Clicks on the bar must not reach the cards below.
+    TouchArea { }
+
+    row := HorizontalLayout {
+        padding: 6px;
+        padding-left: 8px;
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.x;
+                label: @tr("Снять выбор");
+                clicked => { AppState.clear-selection(); }
+            }
+        }
+        Text {
+            text: @tr("Выбрано {}", AppState.selection-count);
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: 14px;
+            color: Theme.text;
+            accessible-role: none;
+        }
+        Rectangle { width: 8px; }
+        BarButton {
+            icon: Icons.copy;
+            text: @tr("Скопировать для ИИ");
+            clicked => { AppState.open-copy-dialog(); }
+        }
+        BarButton {
+            icon: Icons.archive;
+            text: @tr("В архив");
+            clicked => { AppState.archive-selected(); }
+        }
+        BarButton {
+            icon: Icons.trash;
+            tone: Theme.danger;
+            text: @tr("Удалить");
+            clicked => { AppState.delete-selected(); }
+        }
+    }
+}

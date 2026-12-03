@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { AppState } from "state.slint";
+import { AppState, BoardColumnData } from "state.slint";
 import { Button, Chip, LabelBadge, TextField } from "components.slint";
 import { NoteCard } from "card.slint";
 
@@ -102,21 +102,127 @@ export component QuickInputPanel inherits Rectangle {
     }
 }
 
-// The scrolling notes area: quick input on top, then the masonry grid.
-export component NotesView inherits Rectangle {
-    public function focus-quick-input() {
-        quick.focus-input();
+// One status column of the board, behind its cards.
+component BoardColumn inherits Rectangle {
+    in property <BoardColumnData> data;
+    in property <int> index;
+    property <bool> dragging: AppState.drag-id != "";
+    property <bool> target: self.dragging && AppState.drag-target == root.index;
+    property <bool> show-drop: root.data.count == 0 || (self.dragging && AppState.drag-from != root.index);
+
+    height: root.show-drop ? root.data.height-with-drop : root.data.height;
+    background: Theme.sidebar-bg;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: root.target && AppState.drag-from != root.index ? Theme.accent : Theme.border;
+    accessible-role: list;
+    accessible-label: root.data.title + ": " + root.data.count;
+
+    HorizontalLayout {
+        x: 0;
+        y: 12px;
+        width: parent.width;
+        height: 24px;
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.status-color(root.index);
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.title;
+            vertical-alignment: center;
+            font-size: Theme.font-size-nav;
+            font-weight: 600;
+            color: Theme.status-color(root.index);
+            accessible-role: none;
+        }
+        Text {
+            text: root.data.count;
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-mono;
+            color: Theme.text-muted;
+            accessible-role: none;
+        }
     }
 
+    if root.show-drop: Rectangle {
+        x: 12px;
+        y: root.data.drop-y;
+        width: parent.width - 24px;
+        height: 88px;
+        border-radius: Theme.radius-card;
+        // Slint has no dashed borders: a dashed frame from short segments.
+        property <color> line: root.target && AppState.drag-from != root.index ? Theme.accent : Theme.border;
+        for i in floor((self.width - 8px) / 12px): Rectangle {
+            x: 6px + i * 12px;
+            y: 0;
+            width: 6px;
+            height: 1px;
+            background: parent.line;
+        }
+        for i in floor((self.width - 8px) / 12px): Rectangle {
+            x: 6px + i * 12px;
+            y: parent.height - 1px;
+            width: 6px;
+            height: 1px;
+            background: parent.line;
+        }
+        for i in floor((self.height - 8px) / 12px): Rectangle {
+            x: 0;
+            y: 6px + i * 12px;
+            width: 1px;
+            height: 6px;
+            background: parent.line;
+        }
+        for i in floor((self.height - 8px) / 12px): Rectangle {
+            x: parent.width - 1px;
+            y: 6px + i * 12px;
+            width: 1px;
+            height: 6px;
+            background: parent.line;
+        }
+        Text {
+            text: @tr("Перетащите сюда");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: Theme.font-size-body;
+            color: root.target && AppState.drag-from != root.index ? Theme.text : Theme.text-muted;
+        }
+    }
+}
+
+// The scrolling notes area: quick input on top (grid only), then the cards:
+// the masonry grid, the board columns or the review cards.
+export component NotesView inherits Rectangle {
+    public function focus-quick-input() {
+        if (root.show-quick) {
+            quick.focus-input();
+        }
+    }
+
+    property <bool> show-quick: AppState.view-mode == 0;
     property <length> quick-height: 180px;
-    property <length> grid-top: root.quick-height + 24px;
+    // Room on the left for the selection box that sticks out of a card.
+    property <length> grid-left: 10px;
+    property <length> grid-top: root.show-quick ? root.quick-height + 24px : 10px;
+    property <length> grid-width: sv.visible-width - root.grid-left;
     property <int> scroll-token: AppState.scroll-token;
     changed scroll-token => {
         sv.content-y = 0;
     }
+    changed grid-top => { root.report(); }
 
     function report() {
-        AppState.grid-viewport(sv.visible-width, sv.visible-height, -sv.content-y - root.grid-top);
+        AppState.grid-viewport(root.grid-width, sv.visible-height, -sv.content-y - root.grid-top);
     }
 
     sv := ScrollView {
@@ -129,19 +235,38 @@ export component NotesView inherits Rectangle {
         changed content-y => { root.report(); }
 
         quick := QuickInputPanel {
-            x: 0;
+            visible: root.show-quick;
+            x: root.grid-left;
             y: 0;
-            width: sv.visible-width;
+            width: root.grid-width;
             height: root.quick-height;
         }
 
+        if AppState.view-mode == 1: Rectangle {
+            x: root.grid-left;
+            y: root.grid-top;
+            width: root.grid-width;
+            height: AppState.grid-height;
+            accessible-role: groupbox;
+            accessible-label: @tr("Доска");
+            for column[i] in AppState.board-columns: BoardColumn {
+                x: column.x;
+                y: 0;
+                width: column.width;
+                data: column;
+                index: i;
+            }
+        }
+
         for card in AppState.cards: NoteCard {
-            x: card.x;
-            y: root.grid-top + card.y;
+            x: root.grid-left + card.x + (AppState.drag-id == card.id ? AppState.drag-dx : 0);
+            y: root.grid-top + card.y + (AppState.drag-id == card.id ? AppState.drag-dy : 0);
+            z: AppState.drag-id == card.id ? 1 : 0;
             width: card.width;
             height: card.height;
             visible: card.shown;
             data: card;
+            column-step: AppState.board-columns.length > 1 ? AppState.board-columns[1].x : 0;
             status-hint: @tr("Нажмите, чтобы сменить статус");
             open => { AppState.open-note(card.id); }
             cycle-status => { AppState.cycle-status(card.id); }

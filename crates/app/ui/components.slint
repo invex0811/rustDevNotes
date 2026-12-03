@@ -253,8 +253,9 @@ export component HeaderButton inherits Rectangle {
 export component SegmentedSwitch inherits Rectangle {
     in property <string> first;
     in property <string> second;
-    in-out property <int> current: 0;
+    in property <int> current: 0;
     in property <bool> second-enabled: true;
+    callback selected(int);
 
     horizontal-stretch: 0;
     height: Theme.control-height;
@@ -277,11 +278,12 @@ export component SegmentedSwitch inherits Rectangle {
             accessible-role: tab;
             accessible-label: label;
             accessible-item-selected: root.current == index;
-            accessible-action-default => { root.current = index; }
+            accessible-action-default => { if (self.enabled) { root.selected(index); } }
 
             seg-touch := TouchArea {
+                enabled: parent.enabled;
                 mouse-cursor: pointer;
-                clicked => { root.current = index; }
+                clicked => { root.selected(index); }
             }
 
             HorizontalLayout {
@@ -573,9 +575,11 @@ export component CheckBox inherits Rectangle {
     }
 }
 
-// Text button. `kind`: 0 secondary, 1 primary (accent), 2 danger.
+// Text button. `kind`: 0 secondary, 1 primary (accent), 2 danger,
+// 3 filled neutral ("Принять" on review cards).
 export component Button inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
     in property <int> kind: 0;
     in property <bool> enabled: true;
     in property <length> font-size: Theme.font-size-body;
@@ -583,12 +587,13 @@ export component Button inherits Rectangle {
 
     horizontal-stretch: 0;
     height: Theme.control-height;
-    min-width: label.preferred-width + 32px;
+    min-width: row.preferred-width + 32px;
     border-radius: Theme.radius-control;
-    border-width: root.kind == 1 ? 0 : 1px;
-    border-color: focus.has-focus ? Theme.accent : Theme.border;
+    border-width: root.kind == 1 || (root.kind == 3 && !focus.has-focus) ? 0 : 1px;
+    border-color: focus.has-focus ? (root.kind == 1 ? Theme.text : Theme.accent) : Theme.border;
     background: root.kind == 1
         ? (touch.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : root.kind == 3 ? (touch.has-hover ? Theme.segment-selected-bg.brighter(0.15) : Theme.segment-selected-bg)
         : (touch.has-hover && root.enabled ? Theme.hover-bg : Theme.panel-bg);
     opacity: root.enabled ? 1.0 : 0.45;
     animate background { duration: Theme.hover-duration; }
@@ -614,13 +619,24 @@ export component Button inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    label := Text {
-        text: root.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        font-size: root.font-size;
-        font-weight: 600;
-        color: root.kind == 1 ? Theme.on-accent : root.kind == 2 ? Theme.danger : Theme.text;
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                tint: root.kind == 1 ? Theme.on-accent : root.kind == 2 ? Theme.danger : Theme.text;
+            }
+        }
+        Text {
+            text: root.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: root.font-size;
+            font-weight: 600;
+            color: root.kind == 1 ? Theme.on-accent : root.kind == 2 ? Theme.danger : Theme.text;
+        }
     }
 }
 

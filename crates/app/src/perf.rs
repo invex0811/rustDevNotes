@@ -69,8 +69,11 @@ fn search_and_layout_of_1000_notes() {
                     &CardInput {
                         note: &notes[i],
                         labels: &labels,
+                        style: grid::CardStyle::Grid,
                         status_text: "В разработке",
                         untitled_text: "Без названия",
+                        solution_text: "Как починил",
+                        ai_text: "От ИИ",
                         footer: "Без проекта · сегодня".into(),
                     },
                     column,

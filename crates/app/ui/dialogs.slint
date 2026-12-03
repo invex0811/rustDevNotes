@@ -280,6 +280,63 @@ export component NoteDialog inherits Modal {
             }
         }
 
+        // "Как починил": for a finished bug, or once it has text.
+        if AppState.dialog-show-solution: Rectangle {
+            border-radius: Theme.radius-card;
+            border-width: 1px;
+            border-color: Theme.label-fix.with-alpha(0.35);
+            background: Theme.label-fix.with-alpha(0.06);
+            accessible-role: groupbox;
+            accessible-label: @tr("Как починил");
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Icons.check;
+                            tint: Theme.label-fix;
+                        }
+                    }
+                    Text {
+                        text: @tr("Как починил");
+                        vertical-alignment: center;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.label-fix;
+                    }
+                }
+                TextEdit {
+                    min-height: 64px;
+                    preferred-height: 84px;
+                    wrap: word-wrap;
+                    font-size: 15px;
+                    placeholder-text: @tr("Что было причиной и как исправили");
+                    text <=> AppState.dialog-solution;
+                    edited(text) => { AppState.dialog-solution-edited(text); }
+                    key-pressed(event) => {
+                        let action = EditKeys.action(event);
+                        if (action == 1) { self.select-all(); return accept; }
+                        if (action == 2) { self.copy(); return accept; }
+                        if (action == 3) { self.paste(); return accept; }
+                        if (action == 4) { self.cut(); return accept; }
+                        if (action == 5) { self.undo(); return accept; }
+                        if (action == 6) { self.redo(); return accept; }
+                        reject
+                    }
+                }
+                Text {
+                    text: @tr("Поле появляется, когда баг переходит в «Готово». Оно попадает в поиск: решение найдётся, когда похожий баг встретится снова.");
+                    wrap: word-wrap;
+                    font-size: Theme.font-size-small;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+
         Rectangle {
             height: 1px;
             background: Theme.divider;

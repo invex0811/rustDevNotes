@@ -1,10 +1,12 @@
 //! Interface text produced on the Rust side. Words fixed in the layout live
 //! in the `.slint` files.
 
-use devnotes_core::Status;
+use devnotes_core::ai_import::{AiImport, AiImportError};
+use devnotes_core::ai_text::plural_ru;
 use devnotes_core::labels::LabelNameError;
 use devnotes_core::project::ProjectNameError;
 use devnotes_core::timestamp::NoteDay;
+use devnotes_core::{Source, Status};
 
 pub const ALL_NOTES: &str = "Все заметки";
 pub const INBOX: &str = "Входящие";
@@ -22,9 +24,88 @@ pub const EMPTY_ARCHIVE: &str = "В архиве пусто";
 pub const NOTHING_FOUND: &str = "Ничего не найдено";
 pub const NOTHING_FOUND_HINT: &str = "Попробуйте изменить запрос или снять фильтр.";
 
+pub const EMPTY_REVIEW: &str = "Карточек на проверке нет";
+pub const EMPTY_REVIEW_HINT: &str = "Сюда попадают карточки из «Вставить от ИИ» и от Claude Code.";
+
 pub const CHANGED: &str = "изменено";
 pub const CREATED_BY_AI: &str = "создано ИИ";
 pub const DELETED: &str = "Удалено";
+
+pub const SOLUTION: &str = "Как починил";
+pub const FROM_AI: &str = "От ИИ";
+
+pub const COPIED: &str = "Текст скопирован";
+pub const COPY_FAILED: &str =
+    "Не получилось скопировать. Выделите текст в поле и скопируйте вручную.";
+pub const COPY_NOTHING_CHECKED: &str = "Отметьте хотя бы одну заметку.";
+pub const COPY_NO_NOTES: &str = "Здесь нет заметок.";
+pub const INSTRUCTION_FAILED: &str = "Не получилось скопировать инструкцию. Попробуйте ещё раз.";
+pub const CLIPBOARD_EMPTY: &str = "В буфере обмена нет текста.";
+
+/// Where a review card came from: "вставка от ИИ", "через Claude Code".
+pub fn source(source: Source) -> &'static str {
+    match source {
+        Source::User => "",
+        Source::AiPaste => "вставка от ИИ",
+        Source::AiMcp => "через Claude Code",
+    }
+}
+
+/// "ВЫБРАНО: 3 ЗАМЕТКИ".
+pub fn copy_count(count: usize) -> String {
+    let word = plural_ru(count, "заметка", "заметки", "заметок");
+    format!("Выбрано: {count} {word}").to_uppercase()
+}
+
+/// "Распознано: 2 карточки".
+pub fn recognised(count: usize) -> String {
+    let word = plural_ru(count, "карточка", "карточки", "карточек");
+    format!("Распознано: {count} {word}")
+}
+
+/// Warnings under the recognised cards; empty parts are left out.
+pub fn paste_notices(import: &AiImport) -> Vec<String> {
+    let mut notices = Vec::new();
+    if !import.new_labels.is_empty() {
+        notices.push(format!(
+            "Будут созданы метки: {}",
+            import.new_labels.join(", ")
+        ));
+    }
+    if !import.dropped_labels.is_empty() {
+        notices.push(format!(
+            "За одну вставку создаётся не больше 10 новых меток. Без этих меток карточки останутся: {}",
+            import.dropped_labels.join(", ")
+        ));
+    }
+    if import.skipped > 0 {
+        notices.push(format!(
+            "Карточки без заголовка пропущены: {}",
+            import.skipped
+        ));
+    }
+    if import.over_limit > 0 {
+        notices.push(format!(
+            "За одну вставку добавляется не больше 100 карточек. Лишние не войдут: {}",
+            import.over_limit
+        ));
+    }
+    notices
+}
+
+pub fn import_error(error: AiImportError) -> &'static str {
+    match error {
+        AiImportError::NoJson => {
+            "В ответе не нашлось JSON с карточками. ИИ, похоже, ответил своими словами."
+        }
+        AiImportError::InvalidJson => {
+            "JSON в ответе повреждён: его не получается прочитать. Возможно, ответ скопирован не целиком."
+        }
+        AiImportError::NoNotes => {
+            "В JSON нет карточек: нужен список \"notes\", и у каждой карточки должен быть заголовок \"title\"."
+        }
+    }
+}
 
 const MONTHS: [&str; 12] = [
     "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
@@ -84,6 +165,32 @@ mod tests {
                 year: 2025
             }),
             "3 ноя 2025"
+        );
+    }
+
+    #[test]
+    fn counts_read_in_russian() {
+        assert_eq!(copy_count(3), "ВЫБРАНО: 3 ЗАМЕТКИ");
+        assert_eq!(copy_count(1), "ВЫБРАНО: 1 ЗАМЕТКА");
+        assert_eq!(recognised(2), "Распознано: 2 карточки");
+        assert_eq!(recognised(5), "Распознано: 5 карточек");
+    }
+
+    #[test]
+    fn paste_notices_list_only_what_happened() {
+        let import = AiImport {
+            notes: Vec::new(),
+            new_labels: vec!["Звук".into(), "UI".into()],
+            dropped_labels: Vec::new(),
+            skipped: 1,
+            over_limit: 0,
+        };
+        assert_eq!(
+            paste_notices(&import),
+            [
+                "Будут созданы метки: Звук, UI",
+                "Карточки без заголовка пропущены: 1"
+            ]
         );
     }
 }

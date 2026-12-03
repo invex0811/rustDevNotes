@@ -1,5 +1,7 @@
 //! Creating notes and the rules for every kind of change.
 
+use crate::ai_import::AiImportNote;
+use crate::bugs::apply_bug_rules;
 use crate::checklist::toggle_checklist_line;
 use crate::labels::toggle_label;
 use crate::limits::{clamp_body, clamp_title};
@@ -18,7 +20,7 @@ impl Note {
         labels: Vec<String>,
         now: Timestamp,
     ) -> Self {
-        Self {
+        let mut note = Self {
             id: new_note_id(),
             project_id,
             title: clean_title(title),
@@ -34,11 +36,32 @@ impl Note {
             review_pending: false,
             created_at: now,
             updated_at: now,
-        }
+        };
+        apply_bug_rules(None, &mut note);
+        note
     }
 
-    /// Applies a change. Returns `false` when nothing changed; otherwise the
-    /// limits are enforced and `updated_at` is set to `now`.
+    /// A card from an AI answer. It waits in "На проверку" until accepted.
+    pub fn new_ai(
+        card: AiImportNote,
+        project_id: Option<String>,
+        source: Source,
+        now: Timestamp,
+    ) -> Self {
+        let mut note = Self::new_user(&card.title, project_id, vec![], now);
+        note.body = clamp_body(&card.body);
+        note.labels = card.labels;
+        note.status = card.status;
+        note.solution = clamp_body(&card.solution);
+        note.source = source;
+        note.review_pending = true;
+        apply_bug_rules(None, &mut note);
+        note
+    }
+
+    /// Applies a change and the bug rules. Returns `false` when nothing
+    /// changed; otherwise the limits are enforced and `updated_at` is set to
+    /// `now`.
     pub fn apply(&mut self, edit: NoteEdit, now: Timestamp) -> bool {
         let before = self.clone();
         match edit {
@@ -56,7 +79,9 @@ impl Note {
             NoteEdit::ToggleChecklistLine(line) => {
                 self.body = toggle_checklist_line(&self.body, line);
             }
+            NoteEdit::Accept => self.review_pending = false,
         }
+        apply_bug_rules(Some(&before), self);
         let changed = *self != before;
         if changed {
             self.updated_at = now;
@@ -80,6 +105,8 @@ pub enum NoteEdit {
     Deleted(bool),
     Project(Option<String>),
     ToggleChecklistLine(usize),
+    /// "Принять": an AI card leaves "На проверку".
+    Accept,
 }
 
 /// A title is one line: line breaks become spaces, then the limit applies.
@@ -161,5 +188,37 @@ mod tests {
         note.apply(NoteEdit::Body("[ ] пункт".into()), later());
         note.apply(NoteEdit::ToggleChecklistLine(0), later());
         assert_eq!(note.body, "[x] пункт");
+    }
+
+    #[test]
+    fn bug_rules_apply_to_new_notes_and_edits() {
+        let bug = Note::new_user("A", None, vec!["Баг".into()], now());
+        assert_eq!(bug.body, crate::bugs::BUG_TEMPLATE);
+
+        let mut note = Note::new_user("A", None, vec![], now());
+        note.apply(NoteEdit::ToggleLabel("Баг".into()), later());
+        assert_eq!(note.body, crate::bugs::BUG_TEMPLATE);
+        note.apply(NoteEdit::Solution("Отписка".into()), later());
+        assert_eq!(note.labels, ["Баг", "Фикс"]);
+    }
+
+    #[test]
+    fn ai_cards_wait_for_review_until_accepted() {
+        let card = AiImportNote {
+            title: "Утечка".into(),
+            body: String::new(),
+            labels: vec!["Баг".into()],
+            status: Status::Done,
+            solution: "Отписка".into(),
+        };
+        let mut note = Note::new_ai(card, Some("p".into()), Source::AiPaste, now());
+        assert!(note.review_pending);
+        assert_eq!(note.source, Source::AiPaste);
+        assert_eq!(note.status, Status::Done);
+        assert_eq!(note.project_id.as_deref(), Some("p"));
+        assert_eq!(note.body, crate::bugs::BUG_TEMPLATE);
+        assert_eq!(note.labels, ["Баг", "Фикс"]);
+        assert!(note.apply(NoteEdit::Accept, later()));
+        assert!(!note.review_pending);
     }
 }

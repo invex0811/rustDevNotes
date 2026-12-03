@@ -16,7 +16,7 @@ export struct BadgeData {
     x: length,
     y: length,
     width: length,
-    // Status index for the status pill, -1 for a label.
+    // Status index for the status pill, -1 for a label, -2 for "От ИИ".
     status: int,
     // Label color index (labels only).
     color: int,
@@ -25,20 +25,43 @@ export struct BadgeData {
 export struct CardData {
     id: string,
     shown: bool,
+    // 0 grid, 1 board, 2 review.
+    style: int,
+    // Status index; on the board it is the column.
+    status: int,
+    selected: bool,
     x: length,
     y: length,
     width: length,
     height: length,
     color: int,
     pinned: bool,
+    title-y: length,
     title-lines: [string],
     title-placeholder: bool,
     title-text: string,
     body-lines: [PreviewLineData],
     badges: [BadgeData],
     badges-y: length,
+    solution-lines: [string],
+    solution-y: length,
+    solution-height: length,
     footer: string,
     footer-y: length,
+    // The footer is the date at the right end of the labels row.
+    footer-right: bool,
+    buttons-y: length,
+}
+
+// One status column of the board, in grid coordinates.
+export struct BoardColumnData {
+    x: length,
+    width: length,
+    height: length,
+    height-with-drop: length,
+    drop-y: length,
+    count: int,
+    title: string,
 }
 
 export struct ProjectItem {
@@ -64,6 +87,19 @@ export struct DialogLabel {
     name: string,
     color: int,
     active: bool,
+}
+
+// A note in "Скопировать для ИИ".
+export struct CopyItem {
+    title: string,
+    labels: [DialogLabel],
+    checked: bool,
+}
+
+// A recognised card in "Вставить от ИИ".
+export struct PasteItem {
+    title: string,
+    labels: [DialogLabel],
 }
 
 export struct ChecklistItem {
@@ -126,6 +162,69 @@ export global AppState {
     callback cycle-status(string);
     callback toggle-check(string, int);
 
+    // ---- view: grid, board, review ----
+    // 0 grid, 1 board, 2 review cards.
+    in property <int> view-mode: 0;
+    // The "Сетка / Доска" switch: 0 grid, 1 board.
+    in property <int> board-switch: 0;
+    callback set-board(bool);
+    in property <[BoardColumnData]> board-columns;
+    // Dragging on the board; kept on the Slint side only.
+    in-out property <string> drag-id;
+    in-out property <int> drag-from: -1;
+    in-out property <int> drag-target: -1;
+    in-out property <length> drag-dx;
+    in-out property <length> drag-dy;
+    // A card dropped into a column, or moved there with the arrow keys.
+    callback board-drop(string, int);
+
+    // ---- selection ----
+    in property <int> selection-count;
+    callback toggle-select(string);
+    callback clear-selection();
+    callback archive-selected();
+    callback delete-selected();
+
+    // ---- review ----
+    callback accept-note(string);
+    callback delete-note(string);
+    callback accept-all();
+    in property <bool> confirm-delete-all-open;
+    callback delete-all();
+    callback confirm-delete-all();
+    callback cancel-delete-all();
+
+    // ---- "Скопировать для ИИ" ----
+    in property <bool> copy-dialog-open;
+    in property <[CopyItem]> copy-items;
+    in property <string> copy-count-text;
+    in property <string> copy-preview;
+    // Shown instead of the preview when nothing is checked.
+    in property <string> copy-empty-text;
+    in property <bool> copy-can-copy;
+    callback open-copy-dialog();
+    callback copy-toggle(int);
+    callback copy-confirm();
+    callback copy-cancel();
+
+    // ---- "Вставить от ИИ" ----
+    in property <bool> paste-dialog-open;
+    in-out property <string> paste-text;
+    in property <bool> paste-instruction-copied;
+    in property <string> paste-title;
+    in property <[PasteItem]> paste-items;
+    in property <[string]> paste-notices;
+    in property <string> paste-error;
+    in property <int> paste-count;
+    in property <string> paste-project-id;
+    callback open-paste-dialog();
+    callback paste-edited(string);
+    callback paste-from-clipboard();
+    callback paste-copy-instruction();
+    callback paste-select-project(string);
+    callback paste-submit();
+    callback paste-cancel();
+
     // ---- note dialog ----
     in property <bool> dialog-open;
     in property <string> dialog-id;
@@ -141,9 +240,12 @@ export global AppState {
     in property <[DialogLabel]> dialog-note-labels;
     in property <[DialogLabel]> dialog-all-labels;
     in property <[ChecklistItem]> dialog-checklist;
+    in property <bool> dialog-show-solution;
+    in-out property <string> dialog-solution;
     in property <string> dialog-footer;
     callback dialog-title-edited(string);
     callback dialog-body-edited(string);
+    callback dialog-solution-edited(string);
     callback dialog-cycle-status();
     callback dialog-toggle-label(string);
     callback dialog-set-color(int);

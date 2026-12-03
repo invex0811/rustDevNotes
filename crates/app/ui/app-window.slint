@@ -8,13 +8,14 @@ import "../assets/fonts/JetBrainsMono-Medium.ttf";
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { AppState, CardData, PreviewLineData, BadgeData, ProjectItem, LabelItem, ChipItem, DialogLabel, ChecklistItem } from "state.slint";
-import { HeaderButton, SearchField, SegmentedSwitch } from "components.slint";
+import { AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem } from "state.slint";
+import { Button, HeaderButton, SearchField, SegmentedSwitch } from "components.slint";
 import { Sidebar } from "sidebar.slint";
 import { NotesView } from "notes-view.slint";
 import { LabelDialog, NoteDialog, ProjectDialog, Toast } from "dialogs.slint";
+import { ConfirmDeleteAllDialog, CopyDialog, PasteDialog, SelectionBar } from "ai-dialogs.slint";
 
-export { Theme, AppState, CardData, PreviewLineData, BadgeData, ProjectItem, LabelItem, ChipItem, DialogLabel, ChecklistItem }
+export { Theme, AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem }
 
 export component AppWindow inherits Window {
     title: "DevNotes";
@@ -43,6 +44,10 @@ export component AppWindow inherits Window {
     // layout, where the same keys produce "т" and "а".
     shortcuts := FocusScope {
         key-pressed(event) => {
+            if (event.text == Key.Escape && AppState.selection-count > 0) {
+                AppState.clear-selection();
+                return accept;
+            }
             if (event.modifiers.control && !event.modifiers.alt) {
                 if (event.text == "n" || event.text == "N" || event.text == "т" || event.text == "Т") {
                     notes.focus-quick-input();
@@ -61,13 +66,16 @@ export component AppWindow inherits Window {
 
             VerticalLayout {
                 horizontal-stretch: 1;
-                padding-left: 32px;
+                // The notes area starts 10px further left, so a card's
+                // selection box has room; the header gets the 10px back.
+                padding-left: 22px;
                 padding-right: 32px;
                 padding-top: 24px;
-                spacing: 24px;
+                spacing: 20px;
 
                 // Header
                 HorizontalLayout {
+                    padding-left: 10px;
                     spacing: 14px;
 
                     Text {
@@ -94,29 +102,65 @@ export component AppWindow inherits Window {
                     SegmentedSwitch {
                         first: @tr("Сетка");
                         second: @tr("Доска");
-                        second-enabled: false;
+                        current: AppState.board-switch;
+                        selected(index) => { AppState.set-board(index == 1); }
                     }
 
-                    // The AI and sharing features arrive in later stages.
                     HeaderButton {
                         text: @tr("Вставить от ИИ");
                         icon: Icons.clipboard-paste;
                         compact: root.compact-header;
-                        enabled: false;
+                        clicked => { AppState.open-paste-dialog(); }
                     }
 
                     HeaderButton {
                         text: @tr("Скопировать для ИИ");
                         icon: Icons.copy;
                         compact: root.compact-header;
-                        enabled: false;
+                        clicked => { AppState.open-copy-dialog(); }
                     }
+
+                    // Sharing arrives with Google Sheets.
+
 
                     HeaderButton {
                         text: @tr("Поделиться");
                         icon: Icons.user-plus;
                         compact: root.compact-header;
                         enabled: false;
+                    }
+                }
+
+                // Under the header: the board hint, or the review actions.
+                if AppState.view-mode == 1: HorizontalLayout {
+                    padding-left: 10px;
+                    Text {
+                        text: @tr("Перетащите карточку в другую колонку, чтобы сменить статус");
+                        font-size: Theme.font-size-body;
+                        color: Theme.text-muted;
+                    }
+                }
+                if AppState.view-mode == 2: HorizontalLayout {
+                    padding-left: 10px;
+                    spacing: 12px;
+                    height: Theme.control-height;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: @tr("Эти карточки создал ИИ. В сетке и на доске их не видно, пока вы их не примете.");
+                        vertical-alignment: center;
+                        overflow: elide;
+                        font-size: Theme.font-size-body;
+                        color: Theme.text-muted;
+                    }
+                    if AppState.count-review > 0: Button {
+                        kind: 2;
+                        text: @tr("Удалить все");
+                        clicked => { AppState.delete-all(); }
+                    }
+                    if AppState.count-review > 0: Button {
+                        kind: 1;
+                        text: @tr("Принять все ({})", AppState.count-review);
+                        clicked => { AppState.accept-all(); }
                     }
                 }
 
@@ -127,9 +171,14 @@ export component AppWindow inherits Window {
         }
     }
 
-    if AppState.toast-visible: Toast {
+    if AppState.selection-count > 0: SelectionBar {
         x: (root.width - self.width) / 2 + Theme.sidebar-width / 2;
         y: root.height - self.height - 24px;
+    }
+
+    if AppState.toast-visible: Toast {
+        x: (root.width - self.width) / 2 + Theme.sidebar-width / 2;
+        y: root.height - self.height - (AppState.selection-count > 0 ? 88px : 24px);
     }
 
     if AppState.dialog-open: NoteDialog {
@@ -143,6 +192,21 @@ export component AppWindow inherits Window {
     }
 
     if AppState.project-dialog-open: ProjectDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    if AppState.copy-dialog-open: CopyDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    if AppState.paste-dialog-open: PasteDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    if AppState.confirm-delete-all-open: ConfirmDeleteAllDialog {
         width: root.width;
         height: root.height;
     }
