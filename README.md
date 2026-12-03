@@ -28,6 +28,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Claude Code
+
+`devnotes.exe mcp` — MCP-сервер для Claude Code на той же базе, что и окно. Подключение и примеры: [docs/MCP.md](docs/MCP.md).
+
 ## Лицензия
 
 Собственный код распространяется по лицензии [MIT](LICENSE). Интерфейс построен на Slint по лицензии Royalty-free. Шрифты Inter и JetBrains Mono распространяются по SIL Open Font License 1.1, иконки Lucide по лицензии ISC; тексты лицензий лежат рядом с файлами в `crates/app/assets/`.

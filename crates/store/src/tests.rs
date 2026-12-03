@@ -301,3 +301,53 @@ fn two_connections_write_the_same_database() {
     assert_eq!(window.load_notes().expect("load").len(), 101);
     assert_ne!(window.data_version().expect("version"), before);
 }
+
+#[test]
+fn immediate_rolls_back_on_error() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = open(&dir);
+    let result: std::result::Result<(), StoreError> = store.immediate(|s| {
+        s.save_note(&sample_note("kept?"))?;
+        Err(StoreError::Io(std::io::Error::other("stop")))
+    });
+    assert!(result.is_err());
+    assert!(store.load_notes().expect("load").is_empty());
+    store
+        .immediate(|s| s.save_note(&sample_note("kept")))
+        .expect("commit");
+    assert_eq!(store.load_notes().expect("load").len(), 1);
+}
+
+#[test]
+fn immediate_read_modify_write_does_not_lose_updates() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let note = sample_note("counter");
+    let id = note.id.clone();
+    open(&dir).save_note(&note).expect("save");
+
+    // Two connections append to the same note's labels at once; every
+    // read-then-write must see the other's committed change.
+    let threads: Vec<_> = (0..2)
+        .map(|t| {
+            let path = dir.path().join(LOCAL_DB_FILE);
+            let id = id.clone();
+            std::thread::spawn(move || {
+                let mut store = Store::open(&path).expect("open");
+                for i in 0..25 {
+                    store
+                        .immediate(|s| {
+                            let mut note = s.load_note(&id)?.expect("note");
+                            note.labels.push(format!("{t}-{i}"));
+                            s.save_note(&note)
+                        })
+                        .expect("write");
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().expect("thread");
+    }
+    let note = open(&dir).load_note(&id).expect("load").expect("note");
+    assert_eq!(note.labels.len(), 1 + 50);
+}

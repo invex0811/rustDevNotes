@@ -13,6 +13,7 @@ publish = false
 
 [workspace.dependencies]
 devnotes-core = { path = "crates/core" }
+devnotes-mcp = { path = "crates/mcp" }
 devnotes-store = { path = "crates/store" }
 
 anyhow = "1.0.105"

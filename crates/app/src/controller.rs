@@ -5,11 +5,11 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use devnotes_core::ai_import::{AI_INSTRUCTION, AiImport, AiImportError, parse_ai_import};
 use devnotes_core::ai_text::{AiTextItem, build_ai_text};
-use devnotes_core::bugs::shows_solution;
+use devnotes_core::bugs::{apply_bug_rules, shows_solution};
 use devnotes_core::checklist::{BodyLine, parse_body};
 use devnotes_core::labels::{
     Label, all_labels, find_label, has_label, is_same_label, label_color, remove_label,
@@ -44,6 +44,14 @@ const SAVE_DELAY: Duration = Duration::from_millis(400);
 const UNDO_TIME: Duration = Duration::from_secs(5);
 /// Cards are prepared this far above and below the visible area.
 const OVERSCAN: f32 = 600.0;
+/// How often the window looks for changes made by the other process
+/// (`devnotes.exe mcp`): while the window is visible, and while minimized.
+const WATCH_VISIBLE: Duration = Duration::from_secs(2);
+const WATCH_MINIMIZED: Duration = Duration::from_secs(15);
+/// The watch timer ticks this often and checks when a check is due.
+const WATCH_TICK: Duration = Duration::from_secs(1);
+/// Ticks may come a little early; a check this close to due is not skipped.
+const WATCH_SLACK: Duration = Duration::from_millis(100);
 
 /// What a measured card depends on besides the note's id.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -141,6 +149,9 @@ pub struct App {
     dialog: Option<String>,
     dialog_projects: Vec<Option<String>>,
     dialog_dirty: bool,
+    /// The dialog note as last saved, while it has unsaved typing: tells
+    /// which text fields the user changed when the other process writes.
+    dialog_base: Option<Note>,
     save_timer: Timer,
     toast_timer: Timer,
     /// Notes the toast's "Отменить" brings back.
@@ -155,6 +166,12 @@ pub struct App {
     /// "Вставить от ИИ": the last reading of the answer.
     paste: Option<Result<AiImport, AiImportError>>,
     paste_project: Option<String>,
+
+    /// `PRAGMA data_version` when the window last looked; it changes when
+    /// the other process commits.
+    data_version: i64,
+    last_check: Instant,
+    watch_timer: Timer,
 }
 
 impl App {
@@ -163,6 +180,7 @@ impl App {
         let notes = store.load_notes()?;
         let custom_labels = store.load_labels()?;
         let projects = store.load_projects()?;
+        let data_version = store.data_version()?;
         let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
         tracing::info!(
             notes = notes.len(),
@@ -218,6 +236,7 @@ impl App {
             dialog: None,
             dialog_projects: Vec::new(),
             dialog_dirty: false,
+            dialog_base: None,
             save_timer: Timer::default(),
             toast_timer: Timer::default(),
             undo_notes: Vec::new(),
@@ -228,6 +247,9 @@ impl App {
             copy_text: String::new(),
             paste: None,
             paste_project: None,
+            data_version,
+            last_check: Instant::now(),
+            watch_timer: Timer::default(),
         };
         let app = Rc::new_cyclic(|this| {
             let mut app = app;
@@ -239,6 +261,11 @@ impl App {
             let mut a = app.borrow_mut();
             a.set_quick_hint(None);
             a.refresh();
+            let weak = Rc::downgrade(&app);
+            a.watch_timer
+                .start(TimerMode::Repeated, WATCH_TICK, move || {
+                    with_app(&weak, App::watch_tick);
+                });
         }
         Ok(app)
     }
@@ -293,6 +320,137 @@ impl App {
         self.by_id.insert(note.id.clone(), index);
         self.notes.push(note);
         self.persist(index);
+    }
+
+    // ---- changes from the other process ----
+
+    fn watch_tick(&mut self) {
+        let minimized = self.ui().is_some_and(|ui| ui.window().is_minimized());
+        let every = if minimized {
+            WATCH_MINIMIZED
+        } else {
+            WATCH_VISIBLE
+        };
+        if self.last_check.elapsed() + WATCH_SLACK >= every {
+            self.sync_external();
+        }
+    }
+
+    /// Picks up what `devnotes.exe mcp` (or another copy of the program)
+    /// wrote to the database. Also runs before every change the user makes,
+    /// so the window never saves over a newer note.
+    fn sync_external(&mut self) {
+        self.last_check = Instant::now();
+        let version = match self.store.data_version() {
+            Ok(version) => version,
+            Err(err) => {
+                tracing::error!("failed to check the database for changes: {err}");
+                return;
+            }
+        };
+        if version == self.data_version {
+            return;
+        }
+        self.data_version = version;
+        if let Err(err) = self.reload_external() {
+            tracing::error!("failed to load changes from another process: {err}");
+        }
+    }
+
+    /// Loads everything again and updates in place, so indices into `notes`
+    /// stay valid. Notes the other process cannot remove stay as they are.
+    fn reload_external(&mut self) -> devnotes_store::Result<()> {
+        let fresh = self.store.load_notes()?;
+        let custom_labels = self.store.load_labels()?;
+        let mut projects = self.store.load_projects()?;
+
+        let (mut added, mut changed) = (0, 0);
+        for mut note in fresh {
+            let Some(index) = self.note_index(&note.id) else {
+                let index = self.notes.len();
+                self.haystacks.push(search_text(&note));
+                self.by_id.insert(note.id.clone(), index);
+                self.notes.push(note);
+                added += 1;
+                continue;
+            };
+            if self.dialog_dirty && self.dialog.as_deref() == Some(note.id.as_str()) {
+                let merged =
+                    merge_dialog_edits(&note, &self.notes[index], self.dialog_base.as_ref());
+                self.dialog_base = Some(note);
+                note = merged;
+            }
+            if note != self.notes[index] {
+                self.cards.remove(&note.id);
+                self.haystacks[index] = search_text(&note);
+                self.notes[index] = note;
+                changed += 1;
+            }
+        }
+
+        let labels = all_labels(&custom_labels);
+        let labels_changed = labels != self.labels;
+        self.custom_labels = custom_labels;
+        projects.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut known = self.projects.clone();
+        known.sort_by(|a, b| a.id.cmp(&b.id));
+        let projects_changed = projects != known;
+        if added == 0 && changed == 0 && !labels_changed && !projects_changed {
+            return Ok(());
+        }
+        tracing::info!(
+            added,
+            changed,
+            labels_changed,
+            projects_changed,
+            "picked up changes from another process"
+        );
+        if labels_changed {
+            self.labels = labels;
+        }
+        if projects_changed {
+            self.projects = projects;
+        }
+        if labels_changed || projects_changed {
+            self.epoch += 1;
+        }
+
+        let active = active_project_ids(&self.projects);
+        self.selected.retain(|id| {
+            self.by_id
+                .get(id)
+                .is_some_and(|&i| is_listed(&self.notes[i], &active))
+        });
+        self.sync_selection_count();
+
+        if let Some(index) = self.dialog_index() {
+            let active = active_project_ids(&self.projects);
+            if is_listed(&self.notes[index], &active) {
+                self.refresh_dialog_texts(index);
+                self.fill_dialog(false);
+            } else {
+                self.close_dialog();
+            }
+        }
+        self.refresh();
+        Ok(())
+    }
+
+    /// Puts changed title, text and solution into the open dialog, leaving
+    /// fields that already show the right text alone (no cursor jumps).
+    fn refresh_dialog_texts(&self, index: usize) {
+        let Some(ui) = self.ui() else { return };
+        let state = ui.global::<AppState>();
+        let note = &self.notes[index];
+        if state.get_dialog_title() != note.title.as_str() {
+            state.set_dialog_title(note.title.as_str().into());
+        }
+        if state.get_dialog_body() != note.body.as_str() {
+            state.set_dialog_body(note.body.as_str().into());
+        }
+        if state.get_dialog_solution() != note.solution.as_str() {
+            state.set_dialog_solution(note.solution.as_str().into());
+        }
     }
 
     // ---- view: selection, layout, visible cards, sidebar ----
@@ -995,8 +1153,12 @@ impl App {
             return;
         };
         let body = matches!(edit, NoteEdit::Body(_));
+        let saved = (!self.dialog_dirty).then(|| self.notes[index].clone());
         let labels_before = self.notes[index].labels.len();
         if self.edit_note(index, edit) {
+            if saved.is_some() {
+                self.dialog_base = saved;
+            }
             self.dialog_dirty = true;
             if body {
                 self.fill_checklist(index);
@@ -1020,6 +1182,7 @@ impl App {
             return;
         }
         self.dialog_dirty = false;
+        self.dialog_base = None;
         if let Some(index) = self.dialog_index() {
             self.persist(index);
             self.fill_dialog_footer(index);
@@ -1814,6 +1977,15 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             });
         }};
     }
+    // A change to the data first picks up what the other process wrote.
+    macro_rules! on_change {
+        ($setter:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {
+            on!($setter, |$app $(, $arg)*| {
+                $app.sync_external();
+                $body
+            })
+        };
+    }
 
     on!(on_select_scope, |a, kind, id| a.select_scope(kind, &id));
     on!(on_toggle_status_filter, |a, index| a
@@ -1828,15 +2000,15 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     on!(on_search_edited, |a, text| a.search(&text));
 
     on!(on_quick_edited, |a, text| a.quick_edited(&text));
-    on!(on_quick_submit, |a| a.quick_submit());
+    on_change!(on_quick_submit, |a| a.quick_submit());
     on!(on_quick_select_project, |a, id| a.quick_select_project(&id));
 
     on!(on_grid_viewport, |a, width, height, top| a
         .grid_viewport(width, height, top));
-    on!(on_open_note, |a, id| a.open_note(&id));
-    on!(on_cycle_status, |a, id| a
+    on_change!(on_open_note, |a, id| a.open_note(&id));
+    on_change!(on_cycle_status, |a, id| a
         .change_note(&id, NoteEdit::CycleStatus));
-    on!(on_toggle_check, |a, id, line| {
+    on_change!(on_toggle_check, |a, id, line| {
         if let Ok(line) = usize::try_from(line) {
             a.change_note(&id, NoteEdit::ToggleChecklistLine(line));
         }
@@ -1848,11 +2020,11 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         .dialog_text_edited(NoteEdit::Body(text.into())));
     on!(on_dialog_solution_edited, |a, text| a
         .dialog_text_edited(NoteEdit::Solution(text.into())));
-    on!(on_dialog_cycle_status, |a| a
+    on_change!(on_dialog_cycle_status, |a| a
         .dialog_change(NoteEdit::CycleStatus));
-    on!(on_dialog_toggle_label, |a, name| a
+    on_change!(on_dialog_toggle_label, |a, name| a
         .dialog_change(NoteEdit::ToggleLabel(name.into())));
-    on!(on_dialog_set_color, |a, index| {
+    on_change!(on_dialog_set_color, |a, index| {
         let color = usize::try_from(index)
             .ok()
             .and_then(|i| NoteColor::ALL.get(i).copied());
@@ -1860,33 +2032,33 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             a.dialog_change(NoteEdit::Color(color));
         }
     });
-    on!(on_dialog_toggle_pin, |a| a.dialog_toggle_pin());
-    on!(on_dialog_toggle_archive, |a| a.dialog_toggle_archive());
-    on!(on_dialog_delete, |a| a.dialog_delete());
-    on!(on_dialog_set_project, |a, index| a
+    on_change!(on_dialog_toggle_pin, |a| a.dialog_toggle_pin());
+    on_change!(on_dialog_toggle_archive, |a| a.dialog_toggle_archive());
+    on_change!(on_dialog_delete, |a| a.dialog_delete());
+    on_change!(on_dialog_set_project, |a, index| a
         .dialog_set_project(index));
-    on!(on_dialog_toggle_check, |a, line| {
+    on_change!(on_dialog_toggle_check, |a, line| {
         if let Ok(line) = usize::try_from(line) {
             a.dialog_change(NoteEdit::ToggleChecklistLine(line));
         }
     });
     on!(on_dialog_close, |a| a.close_dialog());
 
-    on!(on_toast_undo_clicked, |a| a.undo());
+    on_change!(on_toast_undo_clicked, |a| a.undo());
 
     on!(on_set_board, |a, board| a.set_board(board));
-    on!(on_board_drop, |a, id, column| a.board_drop(&id, column));
+    on_change!(on_board_drop, |a, id, column| a.board_drop(&id, column));
 
     on!(on_toggle_select, |a, id| a.toggle_select(&id));
     on!(on_clear_selection, |a| a.clear_selection());
-    on!(on_archive_selected, |a| a.archive_selected());
-    on!(on_delete_selected, |a| a.delete_selected());
+    on_change!(on_archive_selected, |a| a.archive_selected());
+    on_change!(on_delete_selected, |a| a.delete_selected());
 
-    on!(on_accept_note, |a, id| a.change_note(&id, NoteEdit::Accept));
-    on!(on_delete_note, |a, id| a.delete_notes(vec![id.into()]));
-    on!(on_accept_all, |a| a.accept_all());
+    on_change!(on_accept_note, |a, id| a.change_note(&id, NoteEdit::Accept));
+    on_change!(on_delete_note, |a, id| a.delete_notes(vec![id.into()]));
+    on_change!(on_accept_all, |a| a.accept_all());
     on!(on_delete_all, |a| a.set_confirm_delete_all(true));
-    on!(on_confirm_delete_all, |a| a.confirm_delete_all());
+    on_change!(on_confirm_delete_all, |a| a.confirm_delete_all());
     on!(on_cancel_delete_all, |a| a.set_confirm_delete_all(false));
 
     on!(on_open_copy_dialog, |a| a.open_copy_dialog());
@@ -1899,16 +2071,39 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     on!(on_paste_from_clipboard, |a| a.paste_from_clipboard());
     on!(on_paste_copy_instruction, |a| a.paste_copy_instruction());
     on!(on_paste_select_project, |a, id| a.paste_select_project(&id));
-    on!(on_paste_submit, |a| a.paste_submit());
+    on_change!(on_paste_submit, |a| a.paste_submit());
     on!(on_paste_cancel, |a| a.close_paste_dialog());
 
-    on!(on_label_dialog_save, |a| a.save_label());
-    on!(on_label_dialog_delete, |a| a.delete_label());
+    on_change!(on_label_dialog_save, |a| a.save_label());
+    on_change!(on_label_dialog_delete, |a| a.delete_label());
     on!(on_label_dialog_cancel, |a| a.close_label_dialog());
 
-    on!(on_project_dialog_save, |a| a.save_project());
-    on!(on_project_dialog_remove, |a| a.remove_project());
+    on_change!(on_project_dialog_save, |a| a.save_project());
+    on_change!(on_project_dialog_remove, |a| a.remove_project());
     on!(on_project_dialog_cancel, |a| a.close_project_dialog());
+}
+
+/// The note open in the dialog changed in the other process while the user
+/// had unsaved typing: the text fields the user changed since `base` (the
+/// last saved state) keep the user's text, everything else comes from
+/// `fresh`, and the bug rules run on the result.
+fn merge_dialog_edits(fresh: &Note, typed: &Note, base: Option<&Note>) -> Note {
+    let Some(base) = base else {
+        return typed.clone();
+    };
+    let mut merged = fresh.clone();
+    if typed.title != base.title {
+        merged.title.clone_from(&typed.title);
+    }
+    if typed.body != base.body {
+        merged.body.clone_from(&typed.body);
+    }
+    if typed.solution != base.solution {
+        merged.solution.clone_from(&typed.solution);
+    }
+    apply_bug_rules(Some(fresh), &mut merged);
+    merged.updated_at = merged.updated_at.max(typed.updated_at);
+    merged
 }
 
 fn local_date(offset: UtcOffset) -> Date {
@@ -1977,4 +2172,60 @@ fn label_color_index(color: LabelColor) -> i32 {
 
 fn note_color_index(color: NoteColor) -> i32 {
     position_of(NoteColor::ALL, color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(iso: &str) -> Timestamp {
+        Timestamp::parse(iso).expect("valid")
+    }
+
+    #[test]
+    fn typing_survives_a_change_from_the_other_process() {
+        let mut base = Note::new_user(
+            "Утечка",
+            None,
+            vec!["Баг".into()],
+            at("2026-12-03T10:00:00.000Z"),
+        );
+        base.body = "Старый текст".into();
+        // The user typed a new text and has not saved it yet.
+        let mut typed = base.clone();
+        typed.body = "Новый текст".into();
+        typed.updated_at = at("2026-12-03T10:00:05.000Z");
+        // Meanwhile Claude Code marked the bug done and wrote a solution.
+        let mut fresh = base.clone();
+        fresh.status = Status::Done;
+        fresh.solution = "Отписка от событий".into();
+        fresh.labels = vec!["Баг".into(), "Фикс".into()];
+        fresh.updated_at = at("2026-12-03T10:00:03.000Z");
+
+        let merged = merge_dialog_edits(&fresh, &typed, Some(&base));
+        assert_eq!(merged.body, "Новый текст");
+        assert_eq!(merged.status, Status::Done);
+        assert_eq!(merged.solution, "Отписка от событий");
+        assert_eq!(merged.labels, ["Баг", "Фикс"]);
+        assert_eq!(merged.updated_at, typed.updated_at);
+    }
+
+    #[test]
+    fn typed_solution_wins_and_adds_the_fix_label() {
+        let base = Note::new_user(
+            "Утечка",
+            None,
+            vec!["Баг".into()],
+            at("2026-12-03T10:00:00.000Z"),
+        );
+        let mut typed = base.clone();
+        typed.solution = "Моё решение".into();
+        let mut fresh = base.clone();
+        fresh.status = Status::Wip;
+
+        let merged = merge_dialog_edits(&fresh, &typed, Some(&base));
+        assert_eq!(merged.solution, "Моё решение");
+        assert_eq!(merged.status, Status::Wip);
+        assert_eq!(merged.labels, ["Баг", "Фикс"]);
+    }
 }

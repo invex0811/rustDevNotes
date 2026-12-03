@@ -29,11 +29,18 @@ const PURGE_AFTER_DAYS: i64 = 30;
 
 fn main() -> Result<()> {
     let data = paths::data_dir();
-    logging::init(&paths::logs_dir(&data));
+    let mcp = std::env::args_os().nth(1).is_some_and(|arg| arg == "mcp");
+    logging::init(
+        &paths::logs_dir(&data),
+        if mcp { "devnotes-mcp" } else { "devnotes" },
+    );
     // A release build has no console, so panics go to the log file.
     std::panic::set_hook(Box::new(|info| {
         tracing::error!("panic: {info}");
     }));
+    if mcp {
+        return run_mcp(&data);
+    }
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         data = %data.display(),
@@ -65,6 +72,25 @@ fn run(data: &std::path::Path) -> Result<()> {
     app.borrow_mut().shutdown();
     tracing::info!("stopped");
     Ok(())
+}
+
+/// `devnotes.exe mcp`: the MCP server for Claude Code on stdin and stdout,
+/// on the same database as the window. Started by Claude Code, not by the
+/// user; stdout carries only the protocol.
+fn run_mcp(data: &std::path::Path) -> Result<()> {
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        data = %data.display(),
+        "starting MCP server"
+    );
+    let result = Store::open(&data.join(LOCAL_DB_FILE))
+        .context("failed to open the database")
+        .and_then(|store| devnotes_mcp::run_stdio(store).context("MCP server failed"));
+    match &result {
+        Ok(()) => tracing::info!("MCP server stopped"),
+        Err(err) => tracing::error!("{err:#}"),
+    }
+    result
 }
 
 /// Daily backup and removal of long-deleted notes. Failures are logged and
