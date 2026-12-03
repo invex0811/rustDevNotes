@@ -1,0 +1,21 @@
+# Build output
+/target/
+
+# Local app data used during development (DEVNOTES_DATA_DIR)
+/.devdata/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+
+# Measurement scratch output
+/measurements/raw/

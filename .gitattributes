@@ -1,0 +1,14 @@
+* text=auto
+
+*.rs text eol=lf
+*.slint text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.gs text eol=lf
+*.svg text eol=lf
+
+*.ttf binary
+*.otf binary
+*.ico binary
+*.png binary
