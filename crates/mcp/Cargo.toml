@@ -8,5 +8,21 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+devnotes-core.workspace = true
+devnotes-store.workspace = true
+# Official MCP SDK. chrono stays out: nothing here needs it.
+rmcp = { version = "3.12.1", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1.54.1", features = ["rt"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { version = "1.54.1", features = ["rt", "macros", "io-util"] }
+
 [lints]
 workspace = true

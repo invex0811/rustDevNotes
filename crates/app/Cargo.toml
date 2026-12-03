@@ -25,6 +25,7 @@ anyhow.workspace = true
 # "Вставить от ИИ".
 arboard = { version = "3.7.0", default-features = false }
 devnotes-core.workspace = true
+devnotes-mcp.workspace = true
 devnotes-store.workspace = true
 slint = { workspace = true, features = ["std", "compat-1-2", "accessibility", "backend-winit"] }
 time.workspace = true

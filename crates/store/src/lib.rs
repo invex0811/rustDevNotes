@@ -77,6 +77,34 @@ impl Store {
             .pragma_query_value(None, "data_version", |row| row.get(0))?)
     }
 
+    /// Runs `f` in one write transaction taken up front (`BEGIN IMMEDIATE`),
+    /// so a read and the write that depends on it cannot interleave with a
+    /// write from the other process. Rolls back when `f` fails. Only the
+    /// `&self` methods are available inside: they do not open transactions
+    /// of their own.
+    pub fn immediate<R, E: From<StoreError>>(
+        &mut self,
+        f: impl FnOnce(&Store) -> std::result::Result<R, E>,
+    ) -> std::result::Result<R, E> {
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(StoreError::from)?;
+        match f(self) {
+            Ok(value) => {
+                self.conn
+                    .execute_batch("COMMIT")
+                    .map_err(StoreError::from)?;
+                Ok(value)
+            }
+            Err(err) => {
+                if let Err(rollback) = self.conn.execute_batch("ROLLBACK") {
+                    return Err(StoreError::from(rollback).into());
+                }
+                Err(err)
+            }
+        }
+    }
+
     // ---- notes ----
 
     /// All notes, including deleted ones that are not purged yet.
