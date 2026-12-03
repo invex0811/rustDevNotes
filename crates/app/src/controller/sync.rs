@@ -199,9 +199,53 @@ impl App {
         state.set_connect_key("".into());
     }
 
+    /// The key for the script code: the connected spreadsheet's, or one made
+    /// for the spreadsheet about to be connected.
+    fn script_key(&mut self) -> Option<String> {
+        if let Some(credentials) = &self.credentials {
+            return Some(credentials.key.clone());
+        }
+        if self.new_key.is_none() {
+            match devnotes_sheets::generate_key() {
+                Ok(key) => self.new_key = Some(key),
+                Err(err) => tracing::error!("no random key: {err}"),
+            }
+        }
+        self.new_key.clone()
+    }
+
+    /// Puts the made key into the empty key field of the connect form.
+    fn fill_new_key(&mut self) {
+        if self.credentials.is_some() {
+            return;
+        }
+        let key = self.script_key();
+        let Some(ui) = self.ui() else { return };
+        let state = ui.global::<AppState>();
+        if let Some(key) = key
+            && state.get_connect_key().trim().is_empty()
+        {
+            state.set_connect_key(key.into());
+        }
+    }
+
     fn copy_script(&mut self) {
-        match set_clipboard(devnotes_sheets::SCRIPT) {
-            Ok(()) => self.show_toast(strings::SCRIPT_COPIED, Vec::new()),
+        let key = self.script_key();
+        let (script, done) = match &key {
+            Some(key) => (
+                devnotes_sheets::script_with_key(key),
+                strings::SCRIPT_COPIED,
+            ),
+            None => (
+                devnotes_sheets::SCRIPT.to_owned(),
+                strings::SCRIPT_COPIED_NO_KEY,
+            ),
+        };
+        match set_clipboard(&script) {
+            Ok(()) => {
+                self.fill_new_key();
+                self.show_toast(done, Vec::new());
+            }
             Err(err) => {
                 tracing::error!("clipboard: {err}");
                 self.show_toast(strings::COPY_FAILED, Vec::new());
@@ -211,6 +255,7 @@ impl App {
 
     fn show_connect(&mut self) {
         self.set_settings(1);
+        self.fill_new_key();
     }
 
     fn connect_submit(&mut self) {
@@ -272,6 +317,7 @@ impl App {
             }
         };
         state.set_connect_key("".into());
+        self.new_key = None;
         self.replace_store(store);
         self.credentials = Some(credentials);
         self.start_sync();

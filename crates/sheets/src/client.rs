@@ -61,6 +61,11 @@ impl SyncError {
                 format!("Google временно не отвечает (код {status}). Попробуем ещё раз позже.")
             }
             Self::Access(detail) => detail.clone(),
+            Self::Script { code, .. } if code == "bad_key" => {
+                "Неверный секретный ключ. Ключ записан в строке SECRET кода скрипта в Apps Script. \
+                 Если меняли его там, разверните новую версию."
+                    .to_owned()
+            }
             Self::Script { message, .. } => format!("Ошибка скрипта: {message}"),
             Self::OldScript { .. } => {
                 "Скрипт в таблице устарел. Скопируйте новый код скрипта, вставьте его в Apps Script \

@@ -56,6 +56,26 @@ fn script_without_a_key_refuses_everything() {
 }
 
 #[test]
+fn script_copied_with_a_generated_key_answers_only_that_key() {
+    let key = devnotes_sheets::generate_key().expect("random");
+    let mut context = scenario_engine(&devnotes_sheets::script_with_key(&key));
+    eval_text(&mut context, "__active = __book('x'); 'ready'");
+    let mut ping = |key: &str| {
+        let request = format!(
+            "{{ postData: {{ contents: JSON.stringify({{ action: 'ping', key: '{key}' }}) }} }}"
+        );
+        eval_text(
+            &mut context,
+            &format!(
+                "(function () {{ const r = JSON.parse(doPost({request}).getContent()); return r.ok ? 'ok' : r.code; }})()"
+            ),
+        )
+    };
+    assert_eq!(ping(&key), "ok");
+    assert_eq!(ping("other-key"), "bad_key");
+}
+
+#[test]
 fn script_version_matches_the_program() {
     let line = format!("const VERSION = {};", devnotes_sheets::SCRIPT_VERSION);
     assert!(devnotes_sheets::SCRIPT.contains(&line), "{line}");

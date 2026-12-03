@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 devnotes-core.workspace = true
 devnotes-store.workspace = true
+# The secret key the program writes into the script.
+getrandom = "0.4.3"
 # The script address and key live in the Windows Credential Manager.
 keyring-core = "1.1.0"
 # rustls with the ring provider: smaller than the default aws-lc-rs and needs

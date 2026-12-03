@@ -14,9 +14,7 @@ pub const FAKE: &str = include_str!("../gs/fake_google.js");
 pub const KEY: &str = "test-key";
 
 pub fn script_with_key() -> String {
-    let placeholder = "const SECRET = 'ЗАМЕНИТЕ_НА_СВОЙ_КЛЮЧ';";
-    assert!(devnotes_sheets::SCRIPT.contains(placeholder));
-    devnotes_sheets::SCRIPT.replacen(placeholder, &format!("const SECRET = '{KEY}';"), 1)
+    devnotes_sheets::script_with_key(KEY)
 }
 
 /// Loads the fake, the script and any extra code into a fresh engine.

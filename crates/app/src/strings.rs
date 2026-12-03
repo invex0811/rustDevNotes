@@ -157,7 +157,10 @@ pub const SYNC_SAVING: &str = "сохраняю…";
 pub const SYNC_OFFLINE: &str = "нет сети, изменения сохранятся позже";
 pub const SYNC_ERROR: &str = "ошибка скрипта";
 
-pub const SCRIPT_COPIED: &str = "Код скрипта скопирован. Вставьте его в Apps Script.";
+pub const SCRIPT_COPIED: &str =
+    "Код скрипта скопирован, секретный ключ уже вписан. Вставьте код в Apps Script.";
+pub const SCRIPT_COPIED_NO_KEY: &str =
+    "Код скрипта скопирован. Впишите свой секретный ключ в строку SECRET.";
 pub const KEY_MISSING: &str = "Впишите секретный ключ: тот же, что в строке SECRET скрипта.";
 pub const CONNECT_CHECKING: &str = "Проверяю скрипт и читаю таблицу…";
 pub const CONNECTED: &str = "Таблица подключена";

@@ -1256,6 +1256,7 @@ dependencies = [
  "boa_engine",
  "devnotes-core",
  "devnotes-store",
+ "getrandom 0.4.3",
  "keyring-core",
  "reqwest",
  "rustls",

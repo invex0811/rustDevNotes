@@ -189,6 +189,9 @@ pub struct App {
     sync_error: String,
     /// When the window last asked for a pull on getting focus.
     last_focus_pull: Option<Instant>,
+    /// The key made for a spreadsheet not connected yet. It stays until
+    /// the program closes, so copying the script twice gives one key.
+    new_key: Option<String>,
 }
 
 impl App {
@@ -278,6 +281,7 @@ impl App {
             sync_state: SyncState::Synced,
             sync_error: String::new(),
             last_focus_pull: None,
+            new_key: None,
         };
         let app = Rc::new_cyclic(|this| {
             let mut app = app;

@@ -18,3 +18,6 @@ pub use engine::{Engine, Event, SyncState};
 pub mod connect;
 
 pub use connect::{META_SHEET_NAME, connect};
+pub mod secret;
+
+pub use secret::{generate_key, script_with_key};
