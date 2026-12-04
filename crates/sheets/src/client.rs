@@ -174,7 +174,9 @@ pub struct Client {
     key: String,
 }
 
-fn install_crypto() {
+/// Picks rustls's crypto provider once per process; every HTTPS client of
+/// the program calls it first.
+pub fn install_crypto() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         // ring is marked deprecated in rustls 0.23.48 only because it has no

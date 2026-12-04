@@ -42,8 +42,11 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
-      # .cargo/config.toml links the C runtime statically.
+      # .cargo/config.toml links the C runtime statically. Only this build
+      # updates itself from GitHub Releases (src/update.rs).
       - name: Build
+        env:
+          DEVNOTES_UPDATES: "1"
         run: cargo build --release -p devnotes
 
       - name: Package

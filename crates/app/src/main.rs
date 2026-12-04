@@ -12,6 +12,7 @@ mod perf;
 mod settings;
 mod strings;
 mod text;
+mod update;
 mod win32;
 mod window;
 
@@ -116,6 +117,7 @@ fn run(data: &std::path::Path) -> Result<()> {
         key,
         controller::window_events(&app),
     );
+    start_updates(&window, &app, data);
     window.run().context("event loop failed")?;
     app.borrow_mut().shutdown();
     let settings = Settings {
@@ -125,8 +127,39 @@ fn run(data: &std::path::Path) -> Result<()> {
     if let Err(err) = settings.save(&settings_path) {
         tracing::warn!("settings not saved: {err}");
     }
+    if update::enabled() {
+        update::install_staged(data);
+    }
     tracing::info!("stopped");
     Ok(())
+}
+
+/// Tells about the update the last close installed and starts looking for
+/// the next one. A build from source only says it does not update itself.
+fn start_updates(
+    window: &AppWindow,
+    app: &std::rc::Rc<std::cell::RefCell<controller::App>>,
+    data: &std::path::Path,
+) {
+    let state = window.global::<AppState>();
+    if !update::enabled() {
+        state.set_update_text(strings::UPDATES_OFF.into());
+        return;
+    }
+    state.set_update_text(strings::UPDATES_AUTO.into());
+    if let Some(version) = update::just_installed(data) {
+        app.borrow_mut().notify(&strings::updated(&version));
+    }
+    let ui = window.as_weak();
+    update::start(data.to_owned(), move |version| {
+        let posted = ui.upgrade_in_event_loop(move |ui| {
+            ui.global::<AppState>()
+                .set_update_text(strings::update_ready(&version).into());
+        });
+        if let Err(err) = posted {
+            tracing::warn!("the window is gone: {err}");
+        }
+    });
 }
 
 /// `devnotes.exe mcp`: the MCP server for Claude Code on stdin and stdout,

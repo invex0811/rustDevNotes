@@ -215,6 +215,21 @@ pub fn unsent_changes(waiting: usize, reason: &str) -> String {
     )
 }
 
+pub const UPDATES_AUTO: &str =
+    "Новые версии скачиваются сами и ставятся, когда вы закрываете программу.";
+pub const UPDATES_OFF: &str =
+    "Эта сборка собрана из исходников и сама не обновляется. Новые версии: GitHub Releases.";
+
+/// "DevNotes обновлён до версии 1.1.0"
+pub fn updated(version: &str) -> String {
+    format!("DevNotes обновлён до версии {version}")
+}
+
+/// Shown in the settings once the update is downloaded.
+pub fn update_ready(version: &str) -> String {
+    format!("Версия {version} скачана и установится, когда вы закроете программу.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

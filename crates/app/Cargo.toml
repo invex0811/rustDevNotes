@@ -31,6 +31,11 @@ devnotes-store.workspace = true
 # The native handle of the main window, for the single-instance mark.
 raw-window-handle = "0.6.2"
 serde_json.workspace = true
+# Updates from GitHub Releases: the same HTTP client, runtime and hash the
+# sync and the MCP server already bring in.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["rt", "time"] }
 slint = { workspace = true, features = ["std", "compat-1-2", "accessibility", "backend-winit", "unstable-winit-030", "renderer-software"] }
 time.workspace = true
 tracing.workspace = true

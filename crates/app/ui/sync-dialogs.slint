@@ -176,6 +176,7 @@ export component SettingsDialog inherits Modal {
                     text: @tr("DevNotes {}", AppState.app-version);
                     color: Theme.text;
                 }
+                Small { text: AppState.update-text; }
                 // Required by the Slint royalty-free license.
                 HorizontalLayout {
                     alignment: start;

@@ -8,7 +8,7 @@ pub const SCRIPT_VERSION: u32 = 2;
 
 pub mod client;
 
-pub use client::{Api, Client, SyncError, validate_url};
+pub use client::{Api, Client, SyncError, install_crypto, validate_url};
 pub mod credentials;
 pub mod engine;
 pub mod sync;

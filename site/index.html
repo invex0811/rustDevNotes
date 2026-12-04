@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevNotes — заметки разработчика для Windows</title>
+<meta name="description" content="Идеи, баги и фиксы со статусами, метками и проектами. Один файл DevNotes.exe для Windows 10 и 11, без установки.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #0F1115; --panel: #171A21; --border: #2A2F3A;
+    --text: #E8EAF0; --text2: #B4BCCB; --muted: #9AA3B2;
+    --accent: #C6F04D; --on-accent: #10130A;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 "Segoe UI", system-ui, sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 56px 24px 40px; }
+  header { display: flex; align-items: center; gap: 12px; }
+  header img { width: 40px; height: 40px; }
+  header span { font: 600 24px "Cascadia Mono", Consolas, monospace; }
+  h1 { font-size: 40px; line-height: 1.2; margin: 40px 0 16px; max-width: 760px; }
+  .lead { color: var(--text2); font-size: 19px; max-width: 720px; margin: 0 0 32px; }
+  .download {
+    display: inline-flex; align-items: center; gap: 10px;
+    background: var(--accent); color: var(--on-accent); text-decoration: none;
+    font-weight: 700; font-size: 18px; padding: 14px 26px; border-radius: 10px;
+  }
+  .download:hover { filter: brightness(1.08); }
+  .download:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  .meta { color: var(--muted); font-size: 14px; margin: 12px 0 0; }
+  .meta a { color: var(--text2); }
+  figure { margin: 48px 0 0; }
+  figure img {
+    width: 100%; height: auto; border-radius: 12px;
+    border: 1px solid var(--border); display: block;
+  }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  h2 { font-size: 24px; margin: 56px 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--text2); }
+  ol { padding-left: 22px; color: var(--text2); }
+  ol li { margin-bottom: 10px; }
+  ol b { color: var(--text); }
+  a { color: var(--accent); }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+  footer a { color: var(--text2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.svg" alt="">
+    <span>DevNotes</span>
+  </header>
+
+  <h1>Заметки разработчика: идеи, баги и фиксы в одном окне</h1>
+  <p class="lead">Статусы, метки и проекты, доска по статусам, задачи для ИИ в один клик. Работает без интернета, а по желанию синхронизируется с вашей Google Таблицей.</p>
+
+  <a class="download" href="https://github.com/invex0811/rustDevNotes/releases/latest/download/DevNotes.exe">Скачать для Windows</a>
+  <p class="meta">Windows 10 и 11, 64 бита. Один файл <code>DevNotes.exe</code>, около 24 МБ, установка не нужна.
+    <a href="https://github.com/invex0811/rustDevNotes/releases/latest">Все файлы выпуска и SHA-256</a></p>
+
+  <figure>
+    <img src="grid.png" width="1456" height="859" alt="Окно DevNotes: боковая панель с проектами и фильтрами, поле новой заметки и сетка карточек">
+    <figcaption>Сетка заметок с чек-листами, статусами и метками</figcaption>
+  </figure>
+
+  <h2>Что умеет</h2>
+  <div class="grid">
+    <div class="card"><h3>Быстрый ввод</h3><p>Пишете «баг: вылетает при сохранении» и нажимаете Enter. Метка ставится сама.</p></div>
+    <div class="card"><h3>Проекты и доска</h3><p>Заметки по проектам и колонкам «Новое», «В разработке», «Готово». Карточку можно перетащить.</p></div>
+    <div class="card"><h3>ИИ и Claude Code</h3><p>«Скопировать для ИИ» собирает задачу для чата. Claude Code читает заметки и добавляет найденные баги.</p></div>
+    <div class="card"><h3>Google Таблица</h3><p>По желанию: заметки на всех ваших компьютерах и общие проекты с другими людьми.</p></div>
+    <div class="card"><h3>Лёгкая</h3><p>Нативное окно без браузера внутри. Открывается меньше чем за секунду, в простое не грузит процессор.</p></div>
+    <div class="card"><h3>Обновляется сама</h3><p>Новая версия скачивается в фоне и ставится, когда вы закрываете программу.</p></div>
+  </div>
+
+  <figure>
+    <img src="board.png" width="1456" height="859" alt="Доска DevNotes: три колонки статусов с карточками">
+    <figcaption>Доска по статусам</figcaption>
+  </figure>
+
+  <h2>Как начать</h2>
+  <ol>
+    <li><b>Скачайте</b> <code>DevNotes.exe</code> кнопкой выше и положите в любую папку.</li>
+    <li><b>Запустите.</b> Windows может показать «Система Windows защитила ваш компьютер»: у программы нет платной цифровой подписи. Нажмите «Подробнее» → «Выполнить в любом случае». Это нужно один раз.</li>
+    <li><b>Пишите заметки.</b> Всё сохраняется на компьютере в <code>%APPDATA%\DevNotes</code>. Таблица и Claude Code подключаются в «Настройках»: <a href="https://github.com/invex0811/rustDevNotes/blob/main/docs/SETUP_SHEETS.md">Google Таблица</a>, <a href="https://github.com/invex0811/rustDevNotes/blob/main/docs/MCP.md">Claude Code</a>.</li>
+  </ol>
+
+  <footer>
+    Открытый код на <a href="https://github.com/invex0811/rustDevNotes">GitHub</a>, лицензия MIT. Написано на Rust, интерфейс на <a href="https://slint.dev">Slint</a>.
+  </footer>
+</main>
+</body>
+</html>

@@ -1403,6 +1403,11 @@ impl App {
         self.show_toast(strings::DELETED, ids);
     }
 
+    /// A message at the bottom of the window, from outside the controller.
+    pub fn notify(&mut self, text: &str) {
+        self.show_toast(text, Vec::new());
+    }
+
     // ---- view switch and board ----
 
     /// The board is shown rather than the grid; saved in `settings.json`.
