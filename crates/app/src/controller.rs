@@ -2038,6 +2038,15 @@ impl App {
     }
 }
 
+/// What the app does with the native window's events; called by the one
+/// winit hook in `crate::window`.
+pub fn window_events(
+    app: &Rc<RefCell<App>>,
+) -> impl FnMut(&slint::winit_030::winit::event::WindowEvent) + 'static {
+    let weak = Rc::downgrade(app);
+    move |event| sync::window_event(&weak, event)
+}
+
 /// Runs `f` on the app. When the app is busy (a callback fired while Rust
 /// was updating the window), `f` runs right after instead.
 fn with_app(app: &Weak<RefCell<App>>, f: impl FnOnce(&mut App) + 'static) {

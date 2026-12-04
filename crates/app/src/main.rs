@@ -109,8 +109,13 @@ fn run(data: &std::path::Path) -> Result<()> {
     let settings = Settings::load(&settings_path);
     let window = AppWindow::new().context("failed to create the main window")?;
     window::restore(window.window(), settings.window);
-    let tracker = window::Tracker::install(window.window(), settings.window, key);
     let app = controller::App::start(&window, store, data.to_owned(), credentials, settings.board)?;
+    let tracker = window::Tracker::install(
+        window.window(),
+        settings.window,
+        key,
+        controller::window_events(&app),
+    );
     window.run().context("event loop failed")?;
     app.borrow_mut().shutdown();
     let settings = Settings {

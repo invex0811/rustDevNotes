@@ -34,8 +34,15 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// Follows the window; `start` is the place it was restored to.
-    pub fn install(window: &slint::Window, start: Option<Placement>, key: u64) -> Rc<Tracker> {
+    /// Follows the window; `start` is the place it was restored to. Slint
+    /// keeps one winit hook per window and a later one replaces this one,
+    /// so every other reader of the events goes in `also`.
+    pub fn install(
+        window: &slint::Window,
+        start: Option<Placement>,
+        key: u64,
+        mut also: impl FnMut(&winit::event::WindowEvent) + 'static,
+    ) -> Rc<Tracker> {
         let tracker = Rc::new(Tracker {
             normal: Cell::new(start),
             marked: Cell::new(false),
@@ -45,6 +52,7 @@ impl Tracker {
             if let Some(tracker) = weak.upgrade() {
                 tracker.event(window, event, key);
             }
+            also(event);
             EventResult::Propagate
         });
         tracker

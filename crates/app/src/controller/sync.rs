@@ -13,7 +13,6 @@ use devnotes_sheets::{Credentials, Engine, Event, META_SHEET_NAME, SyncState, va
 use devnotes_store::{LOCAL_DB_FILE, Store};
 use slint::ComponentHandle;
 use slint::winit_030::winit::event::WindowEvent;
-use slint::winit_030::{EventResult, WinitWindowAccessor};
 
 use super::{App, search_text, set_clipboard, with_app};
 use crate::{AppState, AppWindow, paths, strings};
@@ -59,15 +58,15 @@ pub(super) fn install(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     on!(on_migrate_later, migrate_later);
     on!(on_disconnect, disconnect);
     on!(on_disconnect_confirm, disconnect_confirm);
+}
 
+/// Reacts to the native window's events. Slint keeps one winit hook per
+/// window, so `crate::window` owns it and passes the events here.
+pub(super) fn window_event(app: &Weak<RefCell<App>>, event: &WindowEvent) {
     // "Обновление: при возврате фокуса в окно" (pull).
-    let focus = weak.clone();
-    ui.window().on_winit_window_event(move |_, event| {
-        if matches!(event, WindowEvent::Focused(true)) {
-            with_app(&focus, App::window_focused);
-        }
-        EventResult::Propagate
-    });
+    if matches!(event, WindowEvent::Focused(true)) {
+        with_app(app, App::window_focused);
+    }
 }
 
 impl App {
