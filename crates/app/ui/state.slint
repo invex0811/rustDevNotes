@@ -71,6 +71,8 @@ export struct ProjectItem {
     shared: bool,
     // The script could not open its spreadsheet on the last pull.
     unavailable: bool,
+    // The first letter of the name, the project's mark in the narrow sidebar.
+    initial: string,
 }
 
 export struct LabelItem {
@@ -314,6 +316,15 @@ export global AppState {
     callback migrate-later();
     callback disconnect();
     callback disconnect-confirm();
+
+    // Settings: the script address, Claude Code, data folders, version.
+    in property <string> sheet-url;
+    in property <string> mcp-command;
+    in property <string> data-path;
+    in property <string> app-version;
+    callback copy-mcp-command();
+    callback open-data-folder();
+    callback open-backups-folder();
 
     // The script in the spreadsheet is older than this program: a banner.
     in property <bool> script-outdated;

@@ -99,6 +99,7 @@ export component CopyDialog inherits Modal {
     panel-width: 760px;
     title: @tr("Скопировать для ИИ");
     close => { AppState.copy-cancel(); }
+    init => { root.focus-panel(); }
 
     VerticalLayout {
         padding: 28px;
@@ -476,6 +477,7 @@ export component ConfirmDeleteAllDialog inherits Modal {
     panel-width: 460px;
     title: @tr("Удалить все карточки на проверке?");
     close => { AppState.cancel-delete-all(); }
+    init => { root.focus-panel(); }
 
     VerticalLayout {
         padding: 24px;

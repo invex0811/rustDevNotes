@@ -157,6 +157,10 @@ pub const SYNC_SAVING: &str = "сохраняю…";
 pub const SYNC_OFFLINE: &str = "нет сети, изменения сохранятся позже";
 pub const SYNC_ERROR: &str = "ошибка скрипта";
 
+pub const MCP_COMMAND_COPIED: &str =
+    "Команда скопирована. Выполните её в терминале, где работает Claude Code.";
+pub const FOLDER_OPEN_FAILED: &str = "Не получилось открыть папку. Путь указан в настройках.";
+
 pub const SCRIPT_COPIED: &str =
     "Код скрипта скопирован, секретный ключ уже вписан. Вставьте код в Apps Script.";
 pub const SCRIPT_COPIED_NO_KEY: &str =

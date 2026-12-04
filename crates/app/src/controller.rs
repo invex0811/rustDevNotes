@@ -32,6 +32,7 @@ use devnotes_store::Store;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use time::{Date, UtcOffset};
 
+mod about;
 mod share;
 mod sync;
 
@@ -204,6 +205,7 @@ impl App {
         store: Store,
         data_dir: PathBuf,
         credentials: Option<Credentials>,
+        board: bool,
     ) -> anyhow::Result<Rc<RefCell<App>>> {
         let notes = store.load_notes()?;
         let custom_labels = store.load_labels()?;
@@ -245,7 +247,7 @@ impl App {
             scope: Scope::All,
             filters: Filters::default(),
             quick_project: None,
-            board: false,
+            board,
             selected: Vec::new(),
             measure: TextMeasure::new(),
             shown: Vec::new(),
@@ -295,6 +297,7 @@ impl App {
         connect(ui, &app);
         sync::install(ui, &app);
         share::install(ui, &app);
+        about::install(ui, &app);
         {
             let mut a = app.borrow_mut();
             a.set_quick_hint(None);
@@ -940,6 +943,7 @@ impl App {
                 count: counts.project(&p.id) as i32,
                 shared: is_shared(p),
                 unavailable: unavailable.contains(&p.id),
+                initial: initial(&p.name).into(),
             })
             .collect();
         if projects != self.sidebar_projects {
@@ -1400,6 +1404,11 @@ impl App {
     }
 
     // ---- view switch and board ----
+
+    /// The board is shown rather than the grid; saved in `settings.json`.
+    pub fn board(&self) -> bool {
+        self.board
+    }
 
     fn set_board(&mut self, board: bool) {
         if self.board != board {
@@ -2188,6 +2197,15 @@ fn merge_dialog_edits(fresh: &Note, typed: &Note, base: Option<&Note>) -> Note {
     merged
 }
 
+/// The first letter or digit of a name, upper-cased: "мой сайт" → "М".
+fn initial(name: &str) -> String {
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .or_else(|| name.chars().find(|c| !c.is_whitespace()))
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default()
+}
+
 fn local_date(offset: UtcOffset) -> Date {
     Timestamp::now().datetime().to_offset(offset).date()
 }
@@ -2262,6 +2280,15 @@ mod tests {
 
     fn at(iso: &str) -> Timestamp {
         Timestamp::parse(iso).expect("valid")
+    }
+
+    #[test]
+    fn projects_are_marked_by_their_first_letter() {
+        assert_eq!(initial("мой сайт"), "М");
+        assert_eq!(initial("  «Игра»"), "И");
+        assert_eq!(initial("3D-движок"), "3");
+        assert_eq!(initial("★"), "★");
+        assert_eq!(initial(""), "");
     }
 
     #[test]

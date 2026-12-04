@@ -146,6 +146,12 @@ impl App {
             .and_then(|_| self.store.meta(META_SHEET_NAME).ok().flatten())
             .unwrap_or_default();
         state.set_sheet_name(name.into());
+        let url = self
+            .credentials
+            .as_ref()
+            .map(|c| c.url.as_str())
+            .unwrap_or_default();
+        state.set_sheet_url(url.into());
     }
 
     fn window_focused(&mut self) {

@@ -9,7 +9,7 @@ import "../assets/fonts/JetBrainsMono-Medium.ttf";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem } from "state.slint";
-import { Button, HeaderButton, SearchField, SegmentedSwitch } from "components.slint";
+import { Button, HeaderButton, SearchField, SegmentedSwitch, SidebarHint } from "components.slint";
 import { Sidebar } from "sidebar.slint";
 import { NotesView } from "notes-view.slint";
 import { LabelDialog, NoteDialog, ProjectDialog, Toast } from "dialogs.slint";
@@ -35,11 +35,27 @@ export component AppWindow inherits Window {
     // the window's own size constraints come from this layout.
     property <length> compact-below: 1360px;
     property <bool> compact-header: false;
+    // Below this the sidebar collapses to a strip of icons.
+    property <length> narrow-below: 1100px;
+    property <bool> narrow: false;
     changed width => {
         root.compact-header = self.width < root.compact-below;
+        root.narrow = self.width < root.narrow-below;
     }
 
     forward-focus: shortcuts;
+
+    // When the last dialog closes, the keyboard comes back to the window,
+    // so Ctrl+N, Ctrl+F and Tab work without a click.
+    property <bool> any-dialog: AppState.dialog-open || AppState.label-dialog-open
+        || AppState.project-dialog-open || AppState.copy-dialog-open
+        || AppState.paste-dialog-open || AppState.confirm-delete-all-open
+        || AppState.settings-open || AppState.share-open;
+    changed any-dialog => {
+        if (!self.any-dialog) {
+            shortcuts.focus();
+        }
+    }
 
     // Window-wide shortcuts. Keys typed into fields bubble up here when the
     // field does not use them. Ctrl+N / Ctrl+F also work in the Russian
@@ -64,7 +80,9 @@ export component AppWindow inherits Window {
         }
 
         HorizontalLayout {
-            Sidebar { }
+            sidebar := Sidebar {
+                collapsed: root.narrow;
+            }
 
             VerticalLayout {
                 horizontal-stretch: 1;
@@ -201,8 +219,32 @@ export component AppWindow inherits Window {
         }
     }
 
+    // The name of the narrow sidebar's row under the mouse.
+    if root.narrow && SidebarHint.text != "": Rectangle {
+        x: sidebar.width - 4px;
+        y: SidebarHint.y;
+        width: hint-text.preferred-width + 20px;
+        height: 28px;
+        border-radius: 6px;
+        background: Theme.panel-bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000080;
+        accessible-role: none;
+        hint-text := Text {
+            text: SidebarHint.text;
+            font-size: Theme.font-size-small;
+            color: Theme.text;
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
     if AppState.selection-count > 0: SelectionBar {
-        x: (root.width - self.width) / 2 + Theme.sidebar-width / 2;
+        x: (root.width - self.width) / 2 + sidebar.width / 2;
         y: root.height - self.height - 24px;
     }
 
@@ -248,7 +290,7 @@ export component AppWindow inherits Window {
 
     // Above the dialogs: "Код скрипта скопирован" shows over the settings.
     if AppState.toast-visible: Toast {
-        x: (root.width - self.width) / 2 + Theme.sidebar-width / 2;
+        x: (root.width - self.width) / 2 + sidebar.width / 2;
         y: root.height - self.height - (AppState.selection-count > 0 ? 88px : 24px);
     }
 }

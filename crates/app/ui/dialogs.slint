@@ -2,13 +2,18 @@ import { ComboBox, ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState } from "state.slint";
-import { Button, CheckBox, ColorSwatch, EditKeys, Icon, IconButton, LabelBadge, SectionTitle, StatusPill, TextField } from "components.slint";
+import { Button, CheckBox, ColorSwatch, EditKeys, FocusRing, Icon, IconButton, KeyActivate, LabelBadge, SectionTitle, StatusPill, TextField } from "components.slint";
 
 // Dimmed backdrop with a centered panel. Esc and a click outside close it.
 export component Modal inherits Rectangle {
     in property <length> panel-width: 640px;
     in property <string> title;
     callback close();
+
+    // Puts the keyboard in the dialog, so Esc and Tab work at once.
+    public function focus-panel() {
+        keys.focus();
+    }
 
     background: Theme.backdrop;
 
@@ -171,6 +176,12 @@ export component NoteDialog inherits Modal {
                     add-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.labels-open = !root.labels-open; }
+                    }
+                    add-focus := KeyActivate {
+                        activate => { root.labels-open = !root.labels-open; }
+                    }
+                    if add-focus.has-focus: FocusRing {
+                        border-radius: parent.border-radius;
                     }
                 }
             }

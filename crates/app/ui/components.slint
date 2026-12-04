@@ -10,6 +10,25 @@ export component Icon inherits Image {
     accessible-role: none;
 }
 
+// Makes a clickable element reachable with Tab: Enter and Space press it.
+export component KeyActivate inherits FocusScope {
+    callback activate;
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == " ") {
+            root.activate();
+            return accept;
+        }
+        reject
+    }
+}
+
+// The keyboard focus ring; give it the radius of what it surrounds.
+export component FocusRing inherits Rectangle {
+    border-width: 2px;
+    border-color: Theme.accent;
+    accessible-role: none;
+}
+
 // Uppercase monospace caption above a sidebar group ("ПРОЕКТЫ").
 export component SectionTitle inherits Text {
     font-family: Theme.font-mono;
@@ -39,8 +58,20 @@ export component Counter inherits Rectangle {
     }
 }
 
+// The name of the collapsed sidebar row under the mouse; the window draws
+// it beside the strip, over the notes.
+export global SidebarHint {
+    in-out property <string> text;
+    in-out property <length> y;
+}
+
 // One row of the sidebar: section, project, status or label.
 export component NavItem inherits Rectangle {
+    // The narrow sidebar: only the icon, marker or `initial` is shown, and
+    // the name appears beside the strip on hover.
+    in property <bool> compact;
+    // A project's first letter, its mark in the narrow sidebar.
+    in property <string> initial;
     in property <string> text;
     in property <int> count;
     in property <bool> show-count: true;
@@ -87,10 +118,39 @@ export component NavItem inherits Rectangle {
         }
     }
 
+    property <bool> show-hint: root.compact && (touch.has-hover || focus.has-focus);
+    changed show-hint => {
+        if (self.show-hint) {
+            SidebarHint.text = root.unavailable ? @tr("{} — нет доступа к таблице", root.text) : root.text;
+            SidebarHint.y = self.absolute-position.y + (self.height - 28px) / 2;
+        } else if (SidebarHint.y == self.absolute-position.y + (self.height - 28px) / 2) {
+            SidebarHint.text = "";
+        }
+    }
+
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 10px;
+        padding-left: root.compact ? 0 : 14px;
+        padding-right: root.compact ? 0 : 10px;
         spacing: 10px;
+        alignment: root.compact ? center : stretch;
+
+        if root.compact && root.initial != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: root.unavailable ? Theme.danger : Theme.border;
+                Text {
+                    text: root.initial;
+                    font-size: Theme.font-size-small;
+                    font-weight: 600;
+                    color: root.unavailable ? Theme.danger : Theme.text-secondary;
+                    accessible-role: none;
+                }
+            }
+        }
 
         if root.marker-color != transparent: VerticalLayout {
             alignment: center;
@@ -110,7 +170,7 @@ export component NavItem inherits Rectangle {
             }
         }
 
-        Text {
+        if !root.compact: Text {
             text: root.text;
             horizontal-stretch: 1;
             vertical-alignment: center;
@@ -120,7 +180,7 @@ export component NavItem inherits Rectangle {
             color: root.muted ? Theme.text-muted : Theme.text;
         }
 
-        if root.shared: VerticalLayout {
+        if root.shared && !root.compact: VerticalLayout {
             alignment: center;
             Icon {
                 source: @image-url("../assets/icons/lucide/users.svg");
@@ -130,7 +190,7 @@ export component NavItem inherits Rectangle {
             }
         }
 
-        if root.unavailable: VerticalLayout {
+        if root.unavailable && !root.compact: VerticalLayout {
             alignment: center;
             Icon {
                 source: @image-url("../assets/icons/lucide/cloud-off.svg");
@@ -140,12 +200,12 @@ export component NavItem inherits Rectangle {
             }
         }
 
-        if root.editable: VerticalLayout {
+        if root.editable && !root.compact: VerticalLayout {
             alignment: center;
             // The pencil always exists and only fades in, so hovering it does
             // not hide it again.
             Rectangle {
-                property <bool> active: touch.has-hover || edit-touch.has-hover || focus.has-focus;
+                property <bool> active: touch.has-hover || edit-touch.has-hover || focus.has-focus || edit-focus.has-focus;
                 width: 36px;
                 height: 24px;
                 Counter {
@@ -169,21 +229,38 @@ export component NavItem inherits Rectangle {
                         height: 14px;
                         tint: Theme.text-secondary;
                     }
+                    edit-focus := KeyActivate {
+                        activate => { root.edit(); }
+                    }
                     edit-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.edit(); }
+                    }
+                    if edit-focus.has-focus: FocusRing {
+                        border-radius: parent.border-radius;
                     }
                 }
             }
         }
 
-        if root.show-count && !root.editable: VerticalLayout {
+        if root.show-count && !root.editable && !root.compact: VerticalLayout {
             alignment: center;
             Counter {
                 value: root.count;
                 highlight: root.highlight-count && root.count > 0;
             }
         }
+    }
+
+    // Narrow sidebar: an accent dot where the wide one has the accent
+    // counter ("На проверку").
+    if root.compact && root.highlight-count && root.count > 0: Rectangle {
+        x: parent.width / 2 + 5px;
+        y: parent.height / 2 - 11px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.accent;
     }
 
     // Visible keyboard focus ring.
@@ -292,6 +369,11 @@ export component SegmentedSwitch inherits Rectangle {
             accessible-item-selected: root.current == index;
             accessible-action-default => { if (self.enabled) { root.selected(index); } }
 
+            seg-focus := KeyActivate {
+                enabled: parent.enabled;
+                activate => { root.selected(index); }
+            }
+
             seg-touch := TouchArea {
                 enabled: parent.enabled;
                 mouse-cursor: pointer;
@@ -308,6 +390,10 @@ export component SegmentedSwitch inherits Rectangle {
                     font-weight: 600;
                     color: root.current == index ? Theme.text : Theme.text-secondary;
                 }
+            }
+
+            if seg-focus.has-focus: FocusRing {
+                border-radius: parent.border-radius;
             }
         }
     }
@@ -503,6 +589,10 @@ export component StatusPill inherits Rectangle {
     accessible-description: root.hint;
     accessible-action-default => { root.clicked(); }
 
+    focus := KeyActivate {
+        activate => { root.clicked(); }
+    }
+
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -529,6 +619,10 @@ export component StatusPill inherits Rectangle {
             font-size: 12px;
             color: Theme.status-color(root.status);
         }
+    }
+
+    if focus.has-focus: FocusRing {
+        border-radius: parent.border-radius;
     }
 }
 
@@ -577,6 +671,18 @@ export component CheckBox inherits Rectangle {
         width: 12px;
         height: 12px;
         tint: Theme.on-accent;
+    }
+
+    focus := KeyActivate {
+        activate => { root.toggled(); }
+    }
+
+    if focus.has-focus: FocusRing {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 6px;
     }
 
     touch := TouchArea {
@@ -711,6 +817,10 @@ export component Chip inherits Rectangle {
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
 
+    focus := KeyActivate {
+        activate => { root.clicked(); }
+    }
+
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -723,6 +833,10 @@ export component Chip inherits Rectangle {
         font-size: Theme.font-size-body;
         font-weight: root.selected ? 600 : 500;
         color: root.selected ? Theme.text : Theme.text-secondary;
+    }
+
+    if focus.has-focus: FocusRing {
+        border-radius: parent.border-radius;
     }
 }
 
@@ -748,5 +862,17 @@ export component ColorSwatch inherits Rectangle {
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+
+    focus := KeyActivate {
+        activate => { root.clicked(); }
+    }
+
+    if focus.has-focus: FocusRing {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+        border-radius: self.width / 2;
     }
 }

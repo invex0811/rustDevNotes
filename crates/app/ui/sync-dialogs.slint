@@ -1,7 +1,38 @@
+import { AboutSlint, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { AppState } from "state.slint";
 import { Button, SectionTitle, TextField } from "components.slint";
 import { Modal } from "dialogs.slint";
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.divider;
+    accessible-role: none;
+}
+
+// A command to copy: monospace, selectable, not editable.
+component CodeBox inherits Rectangle {
+    in property <string> text;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: Theme.window-bg;
+    HorizontalLayout {
+        padding: 12px;
+        input := TextInput {
+            text: root.text;
+            read-only: true;
+            wrap: word-wrap;
+            single-line: false;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-mono;
+            color: Theme.text;
+            selection-background-color: Theme.selected-bg;
+            accessible-role: text-input;
+            accessible-label: @tr("Команда для терминала");
+        }
+    }
+}
 
 component Paragraph inherits Text {
     wrap: word-wrap;
@@ -36,6 +67,8 @@ export component SettingsDialog inherits Modal {
             AppState.close-settings();
         }
     }
+    // Esc closes the dialog from the start.
+    init => { root.focus-panel(); }
 
     VerticalLayout {
         padding: 24px;
@@ -48,52 +81,108 @@ export component SettingsDialog inherits Modal {
             color: Theme.text;
         }
 
-        // ---- overview ----
-        if AppState.settings-mode == 0: VerticalLayout {
-            spacing: 14px;
+        // ---- overview: Google Таблица, Claude Code, данные, о программе ----
+        if AppState.settings-mode == 0: ScrollView {
+            // As tall as the sections; the panel limits it to the window.
+            preferred-height: overview.preferred-height;
+            overview := VerticalLayout {
+                spacing: 14px;
+                padding-right: 12px;
 
-            SectionTitle { text: @tr("GOOGLE ТАБЛИЦА"); }
+                SectionTitle { text: @tr("GOOGLE ТАБЛИЦА"); }
 
-            if !AppState.sheet-connected: Paragraph {
-                text: @tr("Заметки хранятся только на этом компьютере. Подключите свою Google Таблицу, и они будут на всех ваших компьютерах и в веб-версии DevNotes. Понадобится один раз вставить в таблицу скрипт: программа даст его код и подскажет шаги.");
-            }
+                if !AppState.sheet-connected: Paragraph {
+                    text: @tr("Заметки хранятся только на этом компьютере. Подключите свою Google Таблицу, и они будут на всех ваших компьютерах и в веб-версии DevNotes. Понадобится один раз вставить в таблицу скрипт: программа даст его код и подскажет шаги.");
+                }
 
-            if AppState.sheet-connected: VerticalLayout {
-                spacing: 6px;
+                if AppState.sheet-connected: VerticalLayout {
+                    spacing: 6px;
+                    Paragraph {
+                        text: AppState.sheet-name != "" ? @tr("Подключена таблица «{}».", AppState.sheet-name) : @tr("Таблица подключена.");
+                        color: Theme.text;
+                    }
+                    Small { text: @tr("Состояние: {}", AppState.sync-text); }
+                    Small { text: @tr("Адрес скрипта: {}", AppState.sheet-url); }
+                }
+
+                if AppState.sync-error != "": ErrorText { text: AppState.sync-error; }
+
+                Small {
+                    text: @tr("Код скрипта меняется вместе с программой. Если программа просит обновить скрипт, скопируйте код, вставьте его в Apps Script вместо старого и разверните новую версию. Секретный ключ в скопированном коде уже вписан.");
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    Button {
+                        text: @tr("Скопировать код скрипта");
+                        clicked => { AppState.copy-script(); }
+                    }
+                    if AppState.sheet-connected: Button {
+                        kind: 2;
+                        text: @tr("Отключить");
+                        clicked => { AppState.disconnect(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if AppState.sheet-connected: Button {
+                        kind: 1;
+                        text: @tr("Обновить сейчас");
+                        clicked => { AppState.refresh-now(); }
+                    }
+                    if !AppState.sheet-connected: Button {
+                        kind: 1;
+                        text: @tr("Подключить таблицу");
+                        clicked => { AppState.show-connect(); }
+                    }
+                }
+
+                Divider { }
+                SectionTitle { text: @tr("CLAUDE CODE"); }
                 Paragraph {
-                    text: AppState.sheet-name != "" ? @tr("Подключена таблица «{}».", AppState.sheet-name) : @tr("Таблица подключена.");
+                    text: @tr("Claude Code может читать заметки, добавлять найденные баги на проверку и отмечать их исправленными. Выполните эту команду в терминале один раз:");
+                }
+                CodeBox { text: AppState.mcp-command; }
+                Small {
+                    text: @tr("В команде путь к программе. Если переместите её в другую папку, удалите старое подключение командой claude mcp remove devnotes и выполните эту команду снова. Подробно: docs/MCP.md.");
+                }
+                HorizontalLayout {
+                    Button {
+                        text: @tr("Скопировать команду");
+                        clicked => { AppState.copy-mcp-command(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                Divider { }
+                SectionTitle { text: @tr("ДАННЫЕ"); }
+                Small {
+                    text: @tr("Заметки, копии и журнал лежат в папке {}. Резервная копия базы делается раз в день, хранятся последние 7.", AppState.data-path);
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Button {
+                        text: @tr("Открыть папку данных");
+                        clicked => { AppState.open-data-folder(); }
+                    }
+                    Button {
+                        text: @tr("Открыть резервные копии");
+                        clicked => { AppState.open-backups-folder(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                Divider { }
+                SectionTitle { text: @tr("О ПРОГРАММЕ"); }
+                Paragraph {
+                    text: @tr("DevNotes {}", AppState.app-version);
                     color: Theme.text;
                 }
-                Small { text: @tr("Состояние: {}", AppState.sync-text); }
-            }
-
-            if AppState.sync-error != "": ErrorText { text: AppState.sync-error; }
-
-            Small {
-                text: @tr("Код скрипта меняется вместе с программой. Если программа просит обновить скрипт, скопируйте код, вставьте его в Apps Script вместо старого и разверните новую версию. Секретный ключ в скопированном коде уже вписан.");
-            }
-
-            HorizontalLayout {
-                spacing: 10px;
-                Button {
-                    text: @tr("Скопировать код скрипта");
-                    clicked => { AppState.copy-script(); }
-                }
-                if AppState.sheet-connected: Button {
-                    kind: 2;
-                    text: @tr("Отключить");
-                    clicked => { AppState.disconnect(); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if AppState.sheet-connected: Button {
-                    kind: 1;
-                    text: @tr("Обновить сейчас");
-                    clicked => { AppState.refresh-now(); }
-                }
-                if !AppState.sheet-connected: Button {
-                    kind: 1;
-                    text: @tr("Подключить таблицу");
-                    clicked => { AppState.show-connect(); }
+                // Required by the Slint royalty-free license.
+                HorizontalLayout {
+                    alignment: start;
+                    AboutSlint {
+                        width: 220px;
+                        height: 140px;
+                    }
                 }
             }
         }
@@ -107,6 +196,7 @@ export component SettingsDialog inherits Modal {
             }
 
             url-field := TextField {
+                init => { self.focus-input(); }
                 placeholder: "https://script.google.com/macros/s/…/exec";
                 label: @tr("Адрес веб-приложения");
                 text <=> AppState.connect-url;

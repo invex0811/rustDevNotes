@@ -28,12 +28,17 @@ devnotes-core.workspace = true
 devnotes-mcp.workspace = true
 devnotes-sheets.workspace = true
 devnotes-store.workspace = true
-slint = { workspace = true, features = ["std", "compat-1-2", "accessibility", "backend-winit", "unstable-winit-030"] }
+# The native handle of the main window, for the single-instance mark.
+raw-window-handle = "0.6.2"
+serde_json.workspace = true
+slint = { workspace = true, features = ["std", "compat-1-2", "accessibility", "backend-winit", "unstable-winit-030", "renderer-software"] }
 time.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ttf-parser.workspace = true
 unicode-linebreak.workspace = true
+# Single instance and the monitor check; the version already in the tree.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tempfile.workspace = true

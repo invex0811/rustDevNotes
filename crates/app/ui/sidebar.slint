@@ -2,12 +2,35 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState } from "state.slint";
-import { Icon, NavItem, SectionTitle } from "components.slint";
+import { Icon, NavItem, SectionTitle, SidebarHint } from "components.slint";
+
+// A group caption; a short line in the narrow sidebar.
+component SectionHead inherits VerticalLayout {
+    in property <string> text;
+    in property <bool> collapsed;
+    padding-top: root.collapsed ? 14px : 22px;
+    padding-bottom: root.collapsed ? 14px : 8px;
+    if !root.collapsed: HorizontalLayout {
+        padding-left: 10px;
+        SectionTitle { text: root.text; }
+    }
+    if root.collapsed: HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 20px;
+            height: 1px;
+            background: Theme.divider;
+            accessible-role: none;
+        }
+    }
+}
 
 // Left panel: areas, projects, status and label filters, sync state, settings.
+// `collapsed`: a narrow strip of icons, for windows under 1100 px.
 export component Sidebar inherits Rectangle {
+    in property <bool> collapsed;
 
-    width: Theme.sidebar-width;
+    width: root.collapsed ? Theme.sidebar-collapsed-width : Theme.sidebar-width;
     background: Theme.sidebar-bg;
     accessible-role: groupbox;
     accessible-label: @tr("Разделы и фильтры");
@@ -26,11 +49,11 @@ export component Sidebar inherits Rectangle {
 
         // Logo
         HorizontalLayout {
-            padding-left: 22px;
-            padding-right: 14px;
+            padding-left: root.collapsed ? 0 : 22px;
+            padding-right: root.collapsed ? 0 : 14px;
             padding-bottom: 18px;
             spacing: 10px;
-            alignment: start;
+            alignment: root.collapsed ? center : start;
 
             Rectangle {
                 width: 24px;
@@ -45,7 +68,7 @@ export component Sidebar inherits Rectangle {
                 }
             }
 
-            Text {
+            if !root.collapsed: Text {
                 text: "DevNotes";
                 vertical-alignment: center;
                 font-family: Theme.font-mono;
@@ -60,45 +83,53 @@ export component Sidebar inherits Rectangle {
             vertical-stretch: 1;
 
             VerticalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
+                padding-left: root.collapsed ? 8px : 14px;
+                padding-right: root.collapsed ? 8px : 14px;
                 spacing: 2px;
                 alignment: start;
 
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Все заметки");
+                    icon: root.collapsed ? Icons.layout-grid : @image-url("");
                     count: AppState.count-all;
                     selected: AppState.scope-kind == 0;
                     clicked => { AppState.select-scope(0, ""); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Входящие");
+                    icon: root.collapsed ? Icons.inbox : @image-url("");
                     count: AppState.count-inbox;
                     selected: AppState.scope-kind == 1;
                     clicked => { AppState.select-scope(1, ""); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Архив");
+                    icon: root.collapsed ? Icons.archive : @image-url("");
                     count: AppState.count-archive;
                     selected: AppState.scope-kind == 2;
                     clicked => { AppState.select-scope(2, ""); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("На проверку");
+                    icon: root.collapsed ? Icons.sparkles : @image-url("");
                     count: AppState.count-review;
                     highlight-count: true;
                     selected: AppState.scope-kind == 3;
                     clicked => { AppState.select-scope(3, ""); }
                 }
 
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-top: 22px;
-                    padding-bottom: 8px;
-                    SectionTitle { text: @tr("ПРОЕКТЫ"); }
+                SectionHead {
+                    text: @tr("ПРОЕКТЫ");
+                    collapsed: root.collapsed;
                 }
                 for project in AppState.projects: NavItem {
+                    compact: root.collapsed;
                     text: project.name;
+                    initial: project.initial;
                     count: project.count;
                     shared: project.shared;
                     unavailable: project.unavailable;
@@ -109,6 +140,7 @@ export component Sidebar inherits Rectangle {
                     edit => { AppState.edit-project(project.id); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Новый проект");
                     icon: Icons.plus;
                     muted: true;
@@ -116,6 +148,7 @@ export component Sidebar inherits Rectangle {
                     clicked => { AppState.new-project(); }
                 }
                 if AppState.sheet-connected: NavItem {
+                    compact: root.collapsed;
                     text: @tr("Подключить общий проект");
                     icon: Icons.users;
                     muted: true;
@@ -123,13 +156,12 @@ export component Sidebar inherits Rectangle {
                     clicked => { AppState.open-join(); }
                 }
 
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-top: 22px;
-                    padding-bottom: 8px;
-                    SectionTitle { text: @tr("СТАТУС"); }
+                SectionHead {
+                    text: @tr("СТАТУС");
+                    collapsed: root.collapsed;
                 }
                 for status[i] in [@tr("Новое"), @tr("В разработке"), @tr("Готово")]: NavItem {
+                    compact: root.collapsed;
                     text: status;
                     count: AppState.status-counts[i];
                     marker-color: Theme.status-color(i);
@@ -137,13 +169,12 @@ export component Sidebar inherits Rectangle {
                     clicked => { AppState.toggle-status-filter(i); }
                 }
 
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-top: 22px;
-                    padding-bottom: 8px;
-                    SectionTitle { text: @tr("МЕТКИ"); }
+                SectionHead {
+                    text: @tr("МЕТКИ");
+                    collapsed: root.collapsed;
                 }
                 for label in AppState.labels: NavItem {
+                    compact: root.collapsed;
                     text: label.name;
                     count: label.count;
                     marker-color: Theme.tag-color(label.color);
@@ -155,6 +186,7 @@ export component Sidebar inherits Rectangle {
                     edit => { AppState.edit-label(label.name); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Своя метка");
                     icon: Icons.plus;
                     muted: true;
@@ -167,8 +199,8 @@ export component Sidebar inherits Rectangle {
         // Bottom: sync indicator and settings
         VerticalLayout {
             vertical-stretch: 0;
-            padding-left: 14px;
-            padding-right: 14px;
+            padding-left: root.collapsed ? 8px : 14px;
+            padding-right: root.collapsed ? 8px : 14px;
             padding-top: 10px;
             spacing: 2px;
 
@@ -181,19 +213,43 @@ export component Sidebar inherits Rectangle {
             // read the spreadsheet again.
             sync-row := Rectangle {
                 border-radius: Theme.radius-control;
-                background: sync-touch.has-hover ? Theme.hover-bg : transparent;
+                background: sync-touch.has-hover || sync-focus.has-focus ? Theme.hover-bg : transparent;
                 accessible-role: button;
                 accessible-label: @tr("Синхронизация: {}", AppState.sync-text);
                 accessible-action-default => { AppState.sync-clicked(); }
 
+                sync-focus := FocusScope {
+                    key-pressed(event) => {
+                        if (event.text == Key.Return || event.text == " ") {
+                            AppState.sync-clicked();
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
                 sync-touch := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { AppState.sync-clicked(); }
+                    clicked => {
+                        sync-focus.focus();
+                        AppState.sync-clicked();
+                    }
+                }
+
+                property <bool> show-hint: root.collapsed && (sync-touch.has-hover || sync-focus.has-focus);
+                changed show-hint => {
+                    if (self.show-hint) {
+                        SidebarHint.text = AppState.sync-text;
+                        SidebarHint.y = self.absolute-position.y + (self.height - 28px) / 2;
+                    } else if (SidebarHint.y == self.absolute-position.y + (self.height - 28px) / 2) {
+                        SidebarHint.text = "";
+                    }
                 }
 
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 8px;
+                    alignment: root.collapsed ? center : stretch;
+                    padding-left: root.collapsed ? 0 : 14px;
+                    padding-right: root.collapsed ? 0 : 8px;
                     padding-top: 8px;
                     padding-bottom: 8px;
                     spacing: 10px;
@@ -210,7 +266,7 @@ export component Sidebar inherits Rectangle {
                                 : Theme.text-muted;
                         }
                     }
-                    Text {
+                    if !root.collapsed: Text {
                         text: AppState.sync-text;
                         vertical-alignment: center;
                         wrap: word-wrap;
@@ -221,9 +277,16 @@ export component Sidebar inherits Rectangle {
                         accessible-role: none;
                     }
                 }
+
+                if sync-focus.has-focus: Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: 1px;
+                    border-color: Theme.accent;
+                }
             }
 
             NavItem {
+                compact: root.collapsed;
                 text: @tr("Настройки");
                 icon: Icons.settings;
                 show-count: false;

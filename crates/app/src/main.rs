@@ -1,19 +1,25 @@
 // Release builds use the GUI subsystem so no console window opens.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(test)]
+mod contrast;
 mod controller;
 mod grid;
 mod logging;
 mod paths;
 #[cfg(test)]
 mod perf;
+mod settings;
 mod strings;
 mod text;
+mod win32;
+mod window;
 
 use anyhow::{Context, Result};
 use devnotes_core::Timestamp;
 use devnotes_sheets::Credentials;
 use devnotes_store::{Store, daily_backup};
+use settings::Settings;
 use time::UtcOffset;
 
 slint::include_modules!();
@@ -56,9 +62,21 @@ fn main() -> Result<()> {
 }
 
 fn run(data: &std::path::Path) -> Result<()> {
+    // One window per data folder: a second start shows the first window.
+    let key = win32::instance_key(data);
+    if !win32::claim_instance(key) {
+        let found = win32::focus_other(key);
+        tracing::info!(found, "already running, showed the open window");
+        return Ok(());
+    }
+
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name(RENDERER.into())
+        // Dark title bar; Windows ignores it where it is not supported.
+        .with_winit_window_attributes_hook(|attributes| {
+            attributes.with_theme(Some(slint::winit_030::winit::window::Theme::Dark))
+        })
         .select()
         .with_context(|| {
             format!("failed to start the winit backend with the {RENDERER} renderer")
@@ -87,10 +105,21 @@ fn run(data: &std::path::Path) -> Result<()> {
     }
     maintain(&store, data);
 
+    let settings_path = settings::settings_path(data);
+    let settings = Settings::load(&settings_path);
     let window = AppWindow::new().context("failed to create the main window")?;
-    let app = controller::App::start(&window, store, data.to_owned(), credentials)?;
+    window::restore(window.window(), settings.window);
+    let tracker = window::Tracker::install(window.window(), settings.window, key);
+    let app = controller::App::start(&window, store, data.to_owned(), credentials, settings.board)?;
     window.run().context("event loop failed")?;
     app.borrow_mut().shutdown();
+    let settings = Settings {
+        window: tracker.placement(window.window()),
+        board: app.borrow().board(),
+    };
+    if let Err(err) = settings.save(&settings_path) {
+        tracing::warn!("settings not saved: {err}");
+    }
     tracing::info!("stopped");
     Ok(())
 }

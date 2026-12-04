@@ -62,16 +62,18 @@ export component NoteCard inherits Rectangle {
 
     background: Theme.note-color(root.data.color);
     border-radius: Theme.radius-card;
-    border-width: root.data.selected ? 1.5px : 1px;
+    border-width: root.data.selected || focus.has-focus ? 1.5px : 1px;
+    // Keyboard focus: a light border, brighter than hover.
     border-color: root.data.selected ? Theme.accent
-        : touch.has-hover || focus.has-focus || root.dragging ? Theme.text-muted.with-alpha(0.5) : Theme.border;
+        : focus.has-focus ? Theme.text
+        : touch.has-hover || root.dragging ? Theme.text-muted.with-alpha(0.5) : Theme.border;
     animate border-color { duration: Theme.hover-duration; }
     drop-shadow-blur: root.dragging ? 24px : 0;
     drop-shadow-offset-y: root.dragging ? 8px : 0;
     drop-shadow-color: #000000a0;
     accessible-role: button;
     accessible-label: root.data.title-text;
-    accessible-description: root.board ? @tr("Стрелки влево и вправо переносят карточку в другую колонку") : "";
+    accessible-description: root.review ? "" : root.board ? @tr("Ctrl+Enter выбирает карточку. Стрелки влево и вправо переносят её в другую колонку") : @tr("Ctrl+Enter выбирает карточку");
     accessible-action-default => { root.open(); }
 
     function activate() {
@@ -90,6 +92,11 @@ export component NoteCard inherits Rectangle {
 
     focus := FocusScope {
         key-pressed(event) => {
+            // Ctrl+Enter or Ctrl+Space selects, as Ctrl+click does.
+            if (!root.review && event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
+                AppState.toggle-select(root.data.id);
+                return accept;
+            }
             if (event.text == Key.Return || event.text == " ") {
                 root.open();
                 return accept;

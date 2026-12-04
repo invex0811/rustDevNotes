@@ -4,7 +4,7 @@ members = ["crates/core", "crates/store", "crates/sheets", "crates/mcp", "crates
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -42,7 +42,7 @@ all = { level = "warn", priority = -1 }
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"

@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1213,6 +1213,8 @@ dependencies = [
  "devnotes-mcp",
  "devnotes-sheets",
  "devnotes-store",
+ "raw-window-handle",
+ "serde_json",
  "slint",
  "slint-build",
  "tempfile",
@@ -1221,12 +1223,13 @@ dependencies = [
  "tracing-subscriber",
  "ttf-parser",
  "unicode-linebreak",
+ "windows-sys 0.61.2",
  "winresource",
 ]
 
 [[package]]
 name = "devnotes-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "time",
@@ -1235,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes-mcp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "devnotes-core",
  "devnotes-store",
@@ -1251,7 +1254,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes-sheets"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "boa_engine",
  "devnotes-core",
@@ -1271,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "devnotes-core",
  "rusqlite",
@@ -2224,6 +2227,7 @@ version = "1.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d422c55c4b1b564d5622edfbb99036a68b558dbfee3f48257cc11c6cd4ba105"
 dependencies = [
+ "bytemuck",
  "calloop 0.14.5",
  "cfg_aliases",
  "drm",
@@ -2234,6 +2238,7 @@ dependencies = [
  "i-slint-core",
  "i-slint-renderer-femtovg",
  "i-slint-renderer-skia",
+ "i-slint-renderer-software",
  "input",
  "libseat",
  "libudev-sys",
@@ -2271,6 +2276,7 @@ dependencies = [
  "i-slint-common",
  "i-slint-core",
  "i-slint-renderer-skia",
+ "i-slint-renderer-software",
  "vtable",
 ]
 
@@ -2284,6 +2290,7 @@ dependencies = [
  "accesskit_winit",
  "arboard",
  "block2 0.6.2",
+ "bytemuck",
  "cfg_aliases",
  "futures",
  "glutin",
@@ -2293,6 +2300,8 @@ dependencies = [
  "i-slint-core-macros",
  "i-slint-renderer-femtovg",
  "i-slint-renderer-skia",
+ "i-slint-renderer-software",
+ "imgref",
  "itertools",
  "lyon_path",
  "muda",
@@ -2303,6 +2312,7 @@ dependencies = [
  "objc2-ui-kit 0.3.2",
  "pin-weak",
  "raw-window-handle",
+ "rgb",
  "scoped-tls-hkt",
  "scopeguard",
  "smithay-clipboard",
