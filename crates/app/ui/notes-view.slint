@@ -1,0 +1,296 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AppState, BoardColumnData } from "state.slint";
+import { Button, Chip, LabelBadge, TextField } from "components.slint";
+import { NoteCard } from "card.slint";
+
+// "Новая заметка" panel: input, "В проект" choices and the smart hint.
+export component QuickInputPanel inherits Rectangle {
+    public function focus-input() {
+        input.focus-input();
+    }
+
+    background: Theme.panel-bg;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: groupbox;
+    accessible-label: @tr("Новая заметка");
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 16px;
+            height: 52px;
+
+            input := TextField {
+                horizontal-stretch: 1;
+                placeholder: @tr("Новая заметка. Начните с «баг:», «идея:» или «фикс:»");
+                label: @tr("Новая заметка");
+                font-size: 16px;
+                text <=> AppState.quick-text;
+                edited(text) => { AppState.quick-edited(text); }
+                accepted => { AppState.quick-submit(); }
+            }
+
+            Button {
+                kind: 1;
+                height: 52px;
+                text: @tr("Добавить");
+                font-size: 15px;
+                clicked => {
+                    AppState.quick-submit();
+                    input.focus-input();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            height: 32px;
+
+            Text {
+                text: @tr("В проект:");
+                vertical-alignment: center;
+                font-size: Theme.font-size-body;
+                color: Theme.text-muted;
+            }
+
+            // Chips that do not fit are cut off; the layout is detached
+            // (x is set) so it does not widen the panel.
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+                accessible-role: radio-group;
+                accessible-label: @tr("В проект");
+                HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    spacing: 8px;
+                    alignment: start;
+                    for chip in AppState.quick-projects: Chip {
+                        text: chip.name;
+                        selected: chip.id == AppState.quick-project-id;
+                        clicked => { AppState.quick-select-project(chip.id); }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            height: 24px;
+            spacing: 8px;
+            alignment: start;
+            accessible-role: text;
+            accessible-label: AppState.quick-hint + (AppState.quick-hint-label != "" ? " " + AppState.quick-hint-label : "");
+            Text {
+                text: AppState.quick-hint;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.font-size-small;
+                color: Theme.text-muted;
+                accessible-role: none;
+            }
+            if AppState.quick-hint-label != "": LabelBadge {
+                text: AppState.quick-hint-label;
+                tone: AppState.quick-hint-label-color;
+            }
+        }
+    }
+}
+
+// One status column of the board, behind its cards.
+component BoardColumn inherits Rectangle {
+    in property <BoardColumnData> data;
+    in property <int> index;
+    property <bool> dragging: AppState.drag-id != "";
+    property <bool> target: self.dragging && AppState.drag-target == root.index;
+    property <bool> show-drop: root.data.count == 0 || (self.dragging && AppState.drag-from != root.index);
+
+    height: root.show-drop ? root.data.height-with-drop : root.data.height;
+    background: Theme.sidebar-bg;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: root.target && AppState.drag-from != root.index ? Theme.accent : Theme.border;
+    accessible-role: list;
+    accessible-label: root.data.title + ": " + root.data.count;
+
+    HorizontalLayout {
+        x: 0;
+        y: 12px;
+        width: parent.width;
+        height: 24px;
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.status-color(root.index);
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.title;
+            vertical-alignment: center;
+            font-size: Theme.font-size-nav;
+            font-weight: 600;
+            color: Theme.status-color(root.index);
+            accessible-role: none;
+        }
+        Text {
+            text: root.data.count;
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-mono;
+            color: Theme.text-muted;
+            accessible-role: none;
+        }
+    }
+
+    if root.show-drop: Rectangle {
+        x: 12px;
+        y: root.data.drop-y;
+        width: parent.width - 24px;
+        height: 88px;
+        border-radius: Theme.radius-card;
+        // Slint has no dashed borders: a dashed frame from short segments.
+        property <color> line: root.target && AppState.drag-from != root.index ? Theme.accent : Theme.border;
+        for i in floor((self.width - 8px) / 12px): Rectangle {
+            x: 6px + i * 12px;
+            y: 0;
+            width: 6px;
+            height: 1px;
+            background: parent.line;
+        }
+        for i in floor((self.width - 8px) / 12px): Rectangle {
+            x: 6px + i * 12px;
+            y: parent.height - 1px;
+            width: 6px;
+            height: 1px;
+            background: parent.line;
+        }
+        for i in floor((self.height - 8px) / 12px): Rectangle {
+            x: 0;
+            y: 6px + i * 12px;
+            width: 1px;
+            height: 6px;
+            background: parent.line;
+        }
+        for i in floor((self.height - 8px) / 12px): Rectangle {
+            x: parent.width - 1px;
+            y: 6px + i * 12px;
+            width: 1px;
+            height: 6px;
+            background: parent.line;
+        }
+        Text {
+            text: @tr("Перетащите сюда");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: Theme.font-size-body;
+            color: root.target && AppState.drag-from != root.index ? Theme.text : Theme.text-muted;
+        }
+    }
+}
+
+// The scrolling notes area: quick input on top (grid only), then the cards:
+// the masonry grid, the board columns or the review cards.
+export component NotesView inherits Rectangle {
+    public function focus-quick-input() {
+        if (root.show-quick) {
+            quick.focus-input();
+        }
+    }
+
+    property <bool> show-quick: AppState.view-mode == 0;
+    property <length> quick-height: 180px;
+    // Room on the left for the selection box that sticks out of a card.
+    property <length> grid-left: 10px;
+    property <length> grid-top: root.show-quick ? root.quick-height + 24px : 10px;
+    property <length> grid-width: sv.visible-width - root.grid-left;
+    property <int> scroll-token: AppState.scroll-token;
+    changed scroll-token => {
+        sv.content-y = 0;
+    }
+    changed grid-top => { root.report(); }
+
+    function report() {
+        AppState.grid-viewport(root.grid-width, sv.visible-height, -sv.content-y - root.grid-top);
+    }
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.visible-width;
+        content-height: root.grid-top + max(AppState.grid-height, 160px) + 32px;
+        changed visible-width => { root.report(); }
+        changed visible-height => { root.report(); }
+        changed content-y => { root.report(); }
+
+        quick := QuickInputPanel {
+            visible: root.show-quick;
+            x: root.grid-left;
+            y: 0;
+            width: root.grid-width;
+            height: root.quick-height;
+        }
+
+        if AppState.view-mode == 1: Rectangle {
+            x: root.grid-left;
+            y: root.grid-top;
+            width: root.grid-width;
+            height: AppState.grid-height;
+            accessible-role: groupbox;
+            accessible-label: @tr("Доска");
+            for column[i] in AppState.board-columns: BoardColumn {
+                x: column.x;
+                y: 0;
+                width: column.width;
+                data: column;
+                index: i;
+            }
+        }
+
+        for card in AppState.cards: NoteCard {
+            x: root.grid-left + card.x + (AppState.drag-id == card.id ? AppState.drag-dx : 0);
+            y: root.grid-top + card.y + (AppState.drag-id == card.id ? AppState.drag-dy : 0);
+            z: AppState.drag-id == card.id ? 1 : 0;
+            width: card.width;
+            height: card.height;
+            visible: card.shown;
+            data: card;
+            column-step: AppState.board-columns.length > 1 ? AppState.board-columns[1].x : 0;
+            status-hint: @tr("Нажмите, чтобы сменить статус");
+            open => { AppState.open-note(card.id); }
+            cycle-status => { AppState.cycle-status(card.id); }
+            toggle-check(line) => { AppState.toggle-check(card.id, line); }
+        }
+
+        if AppState.grid-empty: VerticalLayout {
+            x: 0;
+            y: root.grid-top + 56px;
+            width: sv.visible-width;
+            spacing: 8px;
+            Text {
+                text: AppState.empty-title;
+                horizontal-alignment: center;
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.text-secondary;
+            }
+            Text {
+                text: AppState.empty-hint;
+                horizontal-alignment: center;
+                font-size: Theme.font-size-body;
+                color: Theme.text-muted;
+            }
+        }
+    }
+}

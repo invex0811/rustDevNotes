@@ -1,18 +1,39 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Icon, NavItem, SectionTitle } from "components.slint";
+import { AppState } from "state.slint";
+import { Icon, NavItem, SectionTitle, SidebarHint } from "components.slint";
 
-// Left panel: sections, projects, statuses, labels, sync state and settings.
-// Stage 0 renders the static shell; data and actions arrive in stage 1.
+// A group caption; a short line in the narrow sidebar.
+component SectionHead inherits VerticalLayout {
+    in property <string> text;
+    in property <bool> collapsed;
+    padding-top: root.collapsed ? 14px : 22px;
+    padding-bottom: root.collapsed ? 14px : 8px;
+    if !root.collapsed: HorizontalLayout {
+        padding-left: 10px;
+        SectionTitle { text: root.text; }
+    }
+    if root.collapsed: HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 20px;
+            height: 1px;
+            background: Theme.divider;
+            accessible-role: none;
+        }
+    }
+}
+
+// Left panel: areas, projects, status and label filters, sync state, settings.
+// `collapsed`: a narrow strip of icons, for windows under 1100 px.
 export component Sidebar inherits Rectangle {
-    in-out property <int> current-section: 0;
-    callback settings-clicked;
+    in property <bool> collapsed;
 
-    width: Theme.sidebar-width;
+    width: root.collapsed ? Theme.sidebar-collapsed-width : Theme.sidebar-width;
     background: Theme.sidebar-bg;
     accessible-role: groupbox;
-    accessible-label: @tr("Боковая панель");
+    accessible-label: @tr("Разделы и фильтры");
 
     // Right border
     Rectangle {
@@ -28,11 +49,11 @@ export component Sidebar inherits Rectangle {
 
         // Logo
         HorizontalLayout {
-            padding-left: 22px;
-            padding-right: 14px;
+            padding-left: root.collapsed ? 0 : 22px;
+            padding-right: root.collapsed ? 0 : 14px;
             padding-bottom: 18px;
             spacing: 10px;
-            alignment: start;
+            alignment: root.collapsed ? center : start;
 
             Rectangle {
                 width: 24px;
@@ -47,7 +68,7 @@ export component Sidebar inherits Rectangle {
                 }
             }
 
-            Text {
+            if !root.collapsed: Text {
                 text: "DevNotes";
                 vertical-alignment: center;
                 font-family: Theme.font-mono;
@@ -62,91 +83,115 @@ export component Sidebar inherits Rectangle {
             vertical-stretch: 1;
 
             VerticalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
+                padding-left: root.collapsed ? 8px : 14px;
+                padding-right: root.collapsed ? 8px : 14px;
                 spacing: 2px;
                 alignment: start;
 
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Все заметки");
-                    selected: root.current-section == 0;
-                    clicked => { root.current-section = 0; }
+                    icon: root.collapsed ? Icons.layout-grid : @image-url("");
+                    count: AppState.count-all;
+                    selected: AppState.scope-kind == 0;
+                    clicked => { AppState.select-scope(0, ""); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Входящие");
-                    selected: root.current-section == 1;
-                    clicked => { root.current-section = 1; }
+                    icon: root.collapsed ? Icons.inbox : @image-url("");
+                    count: AppState.count-inbox;
+                    selected: AppState.scope-kind == 1;
+                    clicked => { AppState.select-scope(1, ""); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Архив");
-                    selected: root.current-section == 2;
-                    clicked => { root.current-section = 2; }
+                    icon: root.collapsed ? Icons.archive : @image-url("");
+                    count: AppState.count-archive;
+                    selected: AppState.scope-kind == 2;
+                    clicked => { AppState.select-scope(2, ""); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("На проверку");
+                    icon: root.collapsed ? Icons.sparkles : @image-url("");
+                    count: AppState.count-review;
                     highlight-count: true;
-                    selected: root.current-section == 3;
-                    clicked => { root.current-section = 3; }
+                    selected: AppState.scope-kind == 3;
+                    clicked => { AppState.select-scope(3, ""); }
                 }
 
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-top: 22px;
-                    padding-bottom: 8px;
-                    SectionTitle { text: @tr("ПРОЕКТЫ"); }
+                SectionHead {
+                    text: @tr("ПРОЕКТЫ");
+                    collapsed: root.collapsed;
+                }
+                for project in AppState.projects: NavItem {
+                    compact: root.collapsed;
+                    text: project.name;
+                    initial: project.initial;
+                    count: project.count;
+                    shared: project.shared;
+                    unavailable: project.unavailable;
+                    selected: AppState.scope-kind == 4 && AppState.scope-project-id == project.id;
+                    editable: true;
+                    edit-label: @tr("Настроить проект «{}»", project.name);
+                    clicked => { AppState.select-scope(4, project.id); }
+                    edit => { AppState.edit-project(project.id); }
                 }
                 NavItem {
+                    compact: root.collapsed;
                     text: @tr("Новый проект");
                     icon: Icons.plus;
                     muted: true;
                     show-count: false;
+                    clicked => { AppState.new-project(); }
+                }
+                if AppState.sheet-connected: NavItem {
+                    compact: root.collapsed;
+                    text: @tr("Подключить общий проект");
+                    icon: Icons.users;
+                    muted: true;
+                    show-count: false;
+                    clicked => { AppState.open-join(); }
                 }
 
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-top: 22px;
-                    padding-bottom: 8px;
-                    SectionTitle { text: @tr("СТАТУС"); }
+                SectionHead {
+                    text: @tr("СТАТУС");
+                    collapsed: root.collapsed;
                 }
-                NavItem {
-                    text: @tr("Новое");
-                    marker-color: Theme.status-new;
-                }
-                NavItem {
-                    text: @tr("В разработке");
-                    marker-color: Theme.status-wip;
-                }
-                NavItem {
-                    text: @tr("Готово");
-                    marker-color: Theme.status-done;
+                for status[i] in [@tr("Новое"), @tr("В разработке"), @tr("Готово")]: NavItem {
+                    compact: root.collapsed;
+                    text: status;
+                    count: AppState.status-counts[i];
+                    marker-color: Theme.status-color(i);
+                    selected: AppState.filter-status == i;
+                    clicked => { AppState.toggle-status-filter(i); }
                 }
 
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-top: 22px;
-                    padding-bottom: 8px;
-                    SectionTitle { text: @tr("МЕТКИ"); }
+                SectionHead {
+                    text: @tr("МЕТКИ");
+                    collapsed: root.collapsed;
                 }
-                NavItem {
-                    text: @tr("Идея");
-                    marker-color: Theme.label-idea;
+                for label in AppState.labels: NavItem {
+                    compact: root.collapsed;
+                    text: label.name;
+                    count: label.count;
+                    marker-color: Theme.tag-color(label.color);
                     square-marker: true;
+                    selected: AppState.filter-label == label.name;
+                    editable: !label.builtin;
+                    edit-label: @tr("Изменить метку «{}»", label.name);
+                    clicked => { AppState.toggle-label-filter(label.name); }
+                    edit => { AppState.edit-label(label.name); }
                 }
                 NavItem {
-                    text: @tr("Баг");
-                    marker-color: Theme.label-bug;
-                    square-marker: true;
-                }
-                NavItem {
-                    text: @tr("Фикс");
-                    marker-color: Theme.label-fix;
-                    square-marker: true;
-                }
-                NavItem {
+                    compact: root.collapsed;
                     text: @tr("Своя метка");
                     icon: Icons.plus;
                     muted: true;
                     show-count: false;
+                    clicked => { AppState.new-label(); }
                 }
             }
         }
@@ -154,8 +199,8 @@ export component Sidebar inherits Rectangle {
         // Bottom: sync indicator and settings
         VerticalLayout {
             vertical-stretch: 0;
-            padding-left: 14px;
-            padding-right: 14px;
+            padding-left: root.collapsed ? 8px : 14px;
+            padding-right: root.collapsed ? 8px : 14px;
             padding-top: 10px;
             spacing: 2px;
 
@@ -164,37 +209,88 @@ export component Sidebar inherits Rectangle {
                 background: Theme.divider;
             }
 
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-top: 10px;
-                padding-bottom: 6px;
-                spacing: 10px;
+            // Click: connect (only on this computer), see the error, or
+            // read the spreadsheet again.
+            sync-row := Rectangle {
+                border-radius: Theme.radius-control;
+                background: sync-touch.has-hover || sync-focus.has-focus ? Theme.hover-bg : transparent;
+                accessible-role: button;
+                accessible-label: @tr("Синхронизация: {}", AppState.sync-text);
+                accessible-action-default => { AppState.sync-clicked(); }
 
-                VerticalLayout {
-                    alignment: center;
-                    Icon {
-                        source: Icons.hard-drive;
-                        tint: Theme.text-muted;
+                sync-focus := FocusScope {
+                    key-pressed(event) => {
+                        if (event.text == Key.Return || event.text == " ") {
+                            AppState.sync-clicked();
+                            return accept;
+                        }
+                        reject
                     }
                 }
-                Text {
-                    text: @tr("только на этом компьютере");
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                    font-family: Theme.font-mono;
-                    font-size: Theme.font-size-mono;
-                    color: Theme.text-muted;
-                    accessible-role: text;
-                    accessible-label: @tr("Синхронизация: только на этом компьютере");
+
+                sync-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        sync-focus.focus();
+                        AppState.sync-clicked();
+                    }
+                }
+
+                property <bool> show-hint: root.collapsed && (sync-touch.has-hover || sync-focus.has-focus);
+                changed show-hint => {
+                    if (self.show-hint) {
+                        SidebarHint.text = AppState.sync-text;
+                        SidebarHint.y = self.absolute-position.y + (self.height - 28px) / 2;
+                    } else if (SidebarHint.y == self.absolute-position.y + (self.height - 28px) / 2) {
+                        SidebarHint.text = "";
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: root.collapsed ? center : stretch;
+                    padding-left: root.collapsed ? 0 : 14px;
+                    padding-right: root.collapsed ? 0 : 8px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: AppState.sync-state == 0 ? Icons.hard-drive
+                                : AppState.sync-state == 1 ? Icons.cloud
+                                : AppState.sync-state == 2 ? Icons.refresh-cw
+                                : Icons.cloud-off;
+                            tint: AppState.sync-state == 4 ? Theme.danger
+                                : AppState.sync-state == 1 ? Theme.status-color(2)
+                                : Theme.text-muted;
+                        }
+                    }
+                    if !root.collapsed: Text {
+                        text: AppState.sync-text;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.font-size-mono;
+                        color: AppState.sync-state == 4 ? Theme.danger : Theme.text-muted;
+                        accessible-role: none;
+                    }
+                }
+
+                if sync-focus.has-focus: Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: 1px;
+                    border-color: Theme.accent;
                 }
             }
 
             NavItem {
+                compact: root.collapsed;
                 text: @tr("Настройки");
                 icon: Icons.settings;
                 show-count: false;
-                clicked => { root.settings-clicked(); }
+                clicked => { AppState.open-settings(); }
             }
         }
     }

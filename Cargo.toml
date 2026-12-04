@@ -4,7 +4,7 @@ members = ["crates/core", "crates/store", "crates/sheets", "crates/mcp", "crates
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -12,8 +12,23 @@ repository = "https://github.com/invex0811/rustDevNotes"
 publish = false
 
 [workspace.dependencies]
-# Internal crates are added here as soon as a crate starts using another one.
+devnotes-core = { path = "crates/core" }
+devnotes-mcp = { path = "crates/mcp" }
+devnotes-sheets = { path = "crates/sheets" }
+devnotes-store = { path = "crates/store" }
+
 anyhow = "1.0.105"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde_json = "1.0.154"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["formatting", "parsing", "local-offset", "macros"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
+ttf-parser = "0.25.1"
+# The same version Slint uses for its own line breaking.
+unicode-linebreak = "0.1.5"
+uuid = { version = "1.29.3", features = ["v4"] }
 slint = { version = "1.19.1", default-features = false }
 slint-build = "1.19.1"
 winresource = "0.1.34"
@@ -27,7 +42,8 @@ all = { level = "warn", priority = -1 }
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"
+

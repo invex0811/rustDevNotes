@@ -1,0 +1,4 @@
+# The C runtime is linked into the exe, so DevNotes.exe starts on a clean
+# Windows 10/11 without the Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

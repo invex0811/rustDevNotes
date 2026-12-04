@@ -43,7 +43,8 @@ $h = [IntPtr]::Zero
 while ($h -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100; $h = [W]::Find([uint32]$p.Id, 'DevNotes') }
 if ($h -eq [IntPtr]::Zero) { Stop-Process -Id $p.Id -Force; throw "window did not appear" }
 if ($Width -gt 0) { [W]::MoveWindow($h, 40, 40, $Width, $Height, $true) | Out-Null }
-[W]::SetForegroundWindow($h) | Out-Null
+# PrintWindow does not need the window in front; taking focus would catch
+# whatever the user is typing in another program.
 Start-Sleep -Milliseconds $WaitMs
 $r = New-Object W+RECT
 [W]::GetWindowRect($h, [ref]$r) | Out-Null
