@@ -7,6 +7,26 @@ var __ids = 0;
 function __nextId(prefix) { __ids += 1; return prefix + __ids; }
 
 var __props = {};
+
+// Accounts: each has its own script properties and personal spreadsheet;
+// spreadsheets belong to the account that made them and open for it and for
+// the editors it added.
+var __account = 'owner@example.com';
+var __accounts = {};
+function __as(account) {
+  if (account === __account) return 'ok';
+  __accounts[__account] = { props: __props, active: __active };
+  var next = __accounts[account] || { props: {}, active: null };
+  __props = next.props;
+  __active = next.active;
+  __account = account;
+  return 'ok';
+}
+
+var __uuids = 0;
+var Utilities = {
+  getUuid: function () { __uuids += 1; return 'uuid-' + __uuids; },
+};
 var PropertiesService = {
   getScriptProperties: function () {
     return {
@@ -121,8 +141,17 @@ FakeSheet.prototype.table = function () {
 };
 
 function FakeBook(name, id) {
-  this.id = id || __nextId('book-'); this.name = name; this.sheets = [new FakeSheet('Лист1')];
+  this.id = id || __nextId('fake-spreadsheet-id-'); this.name = name; this.sheets = [new FakeSheet('Лист1')];
+  this.owner = __account; this.editors = [];
 }
+FakeBook.prototype.getUrl = function () { return 'https://docs.google.com/spreadsheets/d/' + this.id + '/edit'; };
+FakeBook.prototype.addEditor = function (email) {
+  if (this.editors.indexOf(email) === -1) this.editors.push(email);
+  return this;
+};
+FakeBook.prototype.opensFor = function (account) {
+  return this.owner === account || this.editors.indexOf(account) !== -1;
+};
 FakeBook.prototype.getId = function () { return this.id; };
 FakeBook.prototype.getName = function () { return this.name; };
 FakeBook.prototype.rename = function (name) { this.name = name; };
@@ -144,13 +173,13 @@ var __active = null;
 var SpreadsheetApp = {
   getActiveSpreadsheet: function () { return __active; },
   openById: function (id) {
-    if (!__books[id] || __denied[id]) throw new Error('Unexpected error while getting the method or property openById');
+    if (!__books[id] || __denied[id] || !__books[id].opensFor(__account)) throw new Error('Unexpected error while getting the method or property openById');
     return __books[id];
   },
   create: function (name) {
     var book = new FakeBook(name);
     __books[book.id] = book;
-    __files[book.id] = { parent: 'root' };
+    __files[book.id] = { parent: 'root', owner: __account };
     return book;
   },
   flush: function () {},
@@ -159,12 +188,13 @@ var SpreadsheetApp = {
 function __book(name, id) {
   var book = new FakeBook(name, id);
   __books[book.id] = book;
-  __files[book.id] = { parent: 'root' };
+  __files[book.id] = { parent: 'root', owner: __account };
   return book;
 }
 
 var __files = {};
 var __folders = {};
+var __folderOwners = {};
 function __folder(id, name) {
   return {
     getId: function () { return id; },
@@ -176,7 +206,13 @@ var DriveApp = {
   getFileById: function (id) {
     var file = __files[id];
     if (!file) throw new Error('No file ' + id);
-    return { moveTo: function (folder) { file.parent = folder.getId(); return this; } };
+    return {
+      moveTo: function (folder) {
+        if (file.owner !== __account) throw new Error('Only the owner can move ' + id);
+        file.parent = folder.getId();
+        return this;
+      },
+    };
   },
   getFolderById: function (id) {
     if (!__folders[id]) throw new Error('No folder ' + id);
@@ -185,12 +221,13 @@ var DriveApp = {
   createFolder: function (name) {
     var id = __nextId('folder-');
     __folders[id] = name;
+    __folderOwners[id] = __account;
     return __folder(id, name);
   },
   getRootFolder: function () {
     return {
       getFoldersByName: function (name) {
-        var found = Object.keys(__folders).filter(function (id) { return __folders[id] === name; });
+        var found = Object.keys(__folders).filter(function (id) { return __folders[id] === name && __folderOwners[id] === __account; });
         return {
           hasNext: function () { return found.length > 0; },
           next: function () { var id = found.shift(); return __folder(id, __folders[id]); },

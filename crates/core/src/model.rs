@@ -133,6 +133,9 @@ pub struct Project {
     pub added_at: Timestamp,
     /// "Убрать из списка": hidden in the app, the spreadsheet stays.
     pub removed: bool,
+    /// The owner gave someone access ("Поделиться"). Kept by the script in
+    /// the `shared` column; the app never sends it.
+    pub shared: bool,
 }
 
 #[cfg(test)]

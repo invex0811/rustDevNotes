@@ -32,6 +32,7 @@ use devnotes_store::Store;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use time::{Date, UtcOffset};
 
+mod share;
 mod sync;
 
 use crate::grid::{self, BadgeKind, CardContent, CardInput, CardStyle, Placement, PreviewLine};
@@ -192,6 +193,8 @@ pub struct App {
     /// The key made for a spreadsheet not connected yet. It stays until
     /// the program closes, so copying the script twice gives one key.
     new_key: Option<String>,
+    /// How often the sync reads the spreadsheet on its own (shared projects).
+    poll_every: Option<Duration>,
 }
 
 impl App {
@@ -282,6 +285,7 @@ impl App {
             sync_error: String::new(),
             last_focus_pull: None,
             new_key: None,
+            poll_every: None,
         };
         let app = Rc::new_cyclic(|this| {
             let mut app = app;
@@ -290,6 +294,7 @@ impl App {
         });
         connect(ui, &app);
         sync::install(ui, &app);
+        share::install(ui, &app);
         {
             let mut a = app.borrow_mut();
             a.set_quick_hint(None);
@@ -370,6 +375,7 @@ impl App {
         if self.last_check.elapsed() + WATCH_SLACK >= every {
             self.sync_external();
         }
+        self.update_poll();
     }
 
     /// Picks up what `devnotes.exe mcp` (or another copy of the program)
@@ -919,6 +925,12 @@ impl App {
         state.set_filter_status(self.filters.status.map_or(-1, status_index));
         state.set_filter_label(self.filters.label.clone().unwrap_or_default().into());
 
+        let unavailable = if self.credentials.is_some() {
+            devnotes_sheets::sync::unavailable_projects(&self.store)
+        } else {
+            Vec::new()
+        };
+        state.set_can_share(self.shareable_project().is_some());
         let active = active_projects(&self.projects);
         let projects: Vec<ProjectItem> = active
             .iter()
@@ -927,6 +939,7 @@ impl App {
                 name: p.name.as_str().into(),
                 count: counts.project(&p.id) as i32,
                 shared: is_shared(p),
+                unavailable: unavailable.contains(&p.id),
             })
             .collect();
         if projects != self.sidebar_projects {

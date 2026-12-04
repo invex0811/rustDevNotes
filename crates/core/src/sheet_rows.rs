@@ -206,6 +206,7 @@ pub fn row_to_project(row: &Map<String, Value>) -> Option<Project> {
         order: order.unwrap_or(0),
         added_at: timestamp(get("added_at")).unwrap_or_else(epoch),
         removed: flag(get("removed")),
+        shared: flag(get("shared")),
     })
 }
 
@@ -347,6 +348,7 @@ mod tests {
             order: 3,
             added_at: Timestamp::parse("2026-12-01T10:00:00.000Z").unwrap(),
             removed: true,
+            shared: false,
         };
         assert_eq!(
             row_to_project(&object(project_to_row(&project))),
@@ -358,6 +360,11 @@ mod tests {
         let parsed = row_to_project(&text_order).unwrap();
         assert_eq!(parsed.order, 7);
         assert_eq!(parsed.role, Role::Owner);
+        assert!(!parsed.shared);
+        let shared = object(json!({
+            "id": "p4", "name": "Общий", "spreadsheet_id": "s", "shared": "TRUE"
+        }));
+        assert!(row_to_project(&shared).unwrap().shared);
         let no_sheet = object(json!({ "id": "p3", "name": "Локальный", "spreadsheet_id": "" }));
         assert_eq!(row_to_project(&no_sheet), None);
     }

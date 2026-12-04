@@ -1,0 +1,136 @@
+import { Theme } from "theme.slint";
+import { AppState } from "state.slint";
+import { Button, TextField } from "components.slint";
+import { Modal } from "dialogs.slint";
+
+component Paragraph inherits Text {
+    wrap: word-wrap;
+    font-size: Theme.font-size-body;
+    color: Theme.text-secondary;
+}
+
+component Small inherits Text {
+    wrap: word-wrap;
+    font-size: Theme.font-size-small;
+    color: Theme.text-muted;
+}
+
+component ErrorText inherits Text {
+    wrap: word-wrap;
+    font-size: Theme.font-size-small;
+    color: Theme.danger;
+    accessible-role: text;
+    accessible-live-region: assertive;
+}
+
+// "Поделиться" (mode 0) and "Подключить общий проект" (mode 1).
+export component ShareDialog inherits Modal {
+    panel-width: 560px;
+    title: AppState.share-mode == 1 ? @tr("Подключить общий проект")
+        : @tr("Поделиться проектом «{}»", AppState.share-project-name);
+    close => {
+        if (!AppState.share-busy) {
+            AppState.close-share();
+        }
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        Text {
+            text: root.title;
+            font-size: 20px;
+            font-weight: 700;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+
+        // ---- share ----
+        if AppState.share-mode == 0: VerticalLayout {
+            spacing: 14px;
+
+            Paragraph {
+                text: @tr("Введите почту аккаунта Google, которому открыть проект. Доступ откроется только к таблице этого проекта: не к папке «DevNotes» и не к вашей личной таблице. Человеку понадобится DevNotes со своей Google Таблицей.");
+            }
+
+            email-field := TextField {
+                placeholder: "name@gmail.com";
+                label: @tr("Почта");
+                text <=> AppState.share-email;
+                accepted => { AppState.share-submit(); }
+            }
+
+            if AppState.share-link != "": VerticalLayout {
+                spacing: 8px;
+                Paragraph {
+                    text: @tr("Доступ открыт. Отправьте человеку ссылку на таблицу проекта: в DevNotes он нажмёт «Подключить общий проект» и вставит её.");
+                    color: Theme.text;
+                }
+                Small { text: AppState.share-link; }
+            }
+
+            if AppState.share-busy: Small { text: AppState.share-busy-text; }
+            if AppState.share-error != "": ErrorText { text: AppState.share-error; }
+
+            HorizontalLayout {
+                spacing: 10px;
+                if AppState.share-link != "": Button {
+                    text: @tr("Скопировать ссылку");
+                    clicked => { AppState.copy-share-link(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: AppState.share-link != "" ? @tr("Готово") : @tr("Отмена");
+                    enabled: !AppState.share-busy;
+                    clicked => { AppState.close-share(); }
+                }
+                Button {
+                    kind: 1;
+                    text: AppState.share-link != "" ? @tr("Открыть ещё одному") : @tr("Открыть доступ");
+                    enabled: !AppState.share-busy;
+                    clicked => { AppState.share-submit(); }
+                }
+            }
+        }
+
+        // ---- join ----
+        if AppState.share-mode == 1: VerticalLayout {
+            spacing: 14px;
+
+            Paragraph {
+                text: @tr("Вставьте ссылку на таблицу проекта, которую прислал владелец. Сначала он должен нажать «Поделиться» и ввести почту вашего аккаунта Google: того, от имени которого работает ваш скрипт.");
+            }
+
+            link-field := TextField {
+                placeholder: "https://docs.google.com/spreadsheets/d/…";
+                label: @tr("Ссылка на таблицу проекта");
+                text <=> AppState.join-link;
+                accepted => { AppState.join-submit(); }
+            }
+
+            Small {
+                text: @tr("Правки других участников появляются раз в минуту, пока окно открыто, и сразу по нажатию на надпись синхронизации внизу слева.");
+            }
+
+            if AppState.share-busy: Small { text: AppState.share-busy-text; }
+            if AppState.share-error != "": ErrorText { text: AppState.share-error; }
+
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: @tr("Отмена");
+                    enabled: !AppState.share-busy;
+                    clicked => { AppState.close-share(); }
+                }
+                Button {
+                    kind: 1;
+                    text: @tr("Подключить");
+                    enabled: !AppState.share-busy;
+                    clicked => { AppState.join-submit(); }
+                }
+            }
+        }
+    }
+}

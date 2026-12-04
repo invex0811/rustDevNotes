@@ -27,7 +27,7 @@ thread_local! {
 }
 
 /// Runs `f` on the app in the window's thread.
-fn on_ui_thread(f: impl FnOnce(&mut App) + Send + 'static) {
+pub(super) fn on_ui_thread(f: impl FnOnce(&mut App) + Send + 'static) {
     let posted = slint::invoke_from_event_loop(move || {
         let weak = CURRENT.with(|current| current.borrow().clone());
         with_app(&weak, f);
@@ -75,6 +75,8 @@ impl App {
     pub(super) fn start_sync(&mut self) {
         self.sync_error.clear();
         self.sync_state = SyncState::Synced;
+        // A new engine reads on its own only once told to.
+        self.poll_every = None;
         if let Some(credentials) = &self.credentials {
             let engine = Engine::start(self.store.path().to_owned(), credentials, |event| {
                 on_ui_thread(move |app| app.on_sync_event(event));
@@ -112,6 +114,7 @@ impl App {
             Event::State(state) => {
                 match &state {
                     SyncState::Error(message) => self.sync_error = message.clone(),
+                    SyncState::OldScript => self.sync_error = strings::OLD_SCRIPT.to_owned(),
                     SyncState::Synced => self.sync_error.clear(),
                     _ => {}
                 }
@@ -130,10 +133,12 @@ impl App {
             (Some(_), SyncState::Saving) => (2, strings::SYNC_SAVING),
             (Some(_), SyncState::Offline) => (3, strings::SYNC_OFFLINE),
             (Some(_), SyncState::Error(_)) => (4, strings::SYNC_ERROR),
+            (Some(_), SyncState::OldScript) => (4, strings::SYNC_ERROR),
         };
         state.set_sync_state(index);
         state.set_sync_text(text.into());
         state.set_sync_error(self.sync_error.as_str().into());
+        state.set_script_outdated(self.engine.is_some() && self.sync_state == SyncState::OldScript);
         state.set_sheet_connected(self.credentials.is_some());
         let name = self
             .credentials
@@ -158,7 +163,11 @@ impl App {
     /// The indicator: connect, see the error, or read the sheet again.
     fn sync_clicked(&mut self) {
         match (&self.engine, &self.sync_state) {
-            (Some(engine), state) if !matches!(state, SyncState::Error(_)) => engine.refresh(true),
+            (Some(engine), state)
+                if !matches!(state, SyncState::Error(_) | SyncState::OldScript) =>
+            {
+                engine.refresh(true)
+            }
             _ => self.open_settings(),
         }
     }

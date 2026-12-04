@@ -51,6 +51,8 @@ export component NavItem inherits Rectangle {
     in property <bool> square-marker;
     in property <image> icon;
     in property <bool> shared;
+    // A project whose spreadsheet the script could not open.
+    in property <bool> unavailable;
     in property <bool> muted;
     // Shows a pencil button on hover instead of the counter.
     in property <bool> editable;
@@ -64,7 +66,7 @@ export component NavItem inherits Rectangle {
     animate background { duration: Theme.hover-duration; }
 
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.unavailable ? @tr("{}, нет доступа к таблице", root.text) : root.text;
     accessible-action-default => { root.clicked(); }
 
     focus := FocusScope {
@@ -123,6 +125,16 @@ export component NavItem inherits Rectangle {
             Icon {
                 source: @image-url("../assets/icons/lucide/users.svg");
                 tint: Theme.text-muted;
+                width: 14px;
+                height: 14px;
+            }
+        }
+
+        if root.unavailable: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("../assets/icons/lucide/cloud-off.svg");
+                tint: Theme.danger;
                 width: 14px;
                 height: 14px;
             }

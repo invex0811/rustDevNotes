@@ -67,6 +67,11 @@ pub const MIGRATIONS: &[&str] = &[
 
     INSERT INTO meta(key, value) VALUES ('schema_version', '1');
     ",
+    // 2: the owner shared the project ("Поделиться"); the script keeps it in
+    // the `shared` column of the projects sheet.
+    r"
+    ALTER TABLE projects ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 pub fn current_version(conn: &Connection) -> Result<u32, StoreError> {

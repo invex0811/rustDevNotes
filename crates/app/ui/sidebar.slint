@@ -101,6 +101,7 @@ export component Sidebar inherits Rectangle {
                     text: project.name;
                     count: project.count;
                     shared: project.shared;
+                    unavailable: project.unavailable;
                     selected: AppState.scope-kind == 4 && AppState.scope-project-id == project.id;
                     editable: true;
                     edit-label: @tr("Настроить проект «{}»", project.name);
@@ -113,6 +114,13 @@ export component Sidebar inherits Rectangle {
                     muted: true;
                     show-count: false;
                     clicked => { AppState.new-project(); }
+                }
+                if AppState.sheet-connected: NavItem {
+                    text: @tr("Подключить общий проект");
+                    icon: Icons.users;
+                    muted: true;
+                    show-count: false;
+                    clicked => { AppState.open-join(); }
                 }
 
                 HorizontalLayout {

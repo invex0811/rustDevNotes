@@ -15,6 +15,7 @@ import { NotesView } from "notes-view.slint";
 import { LabelDialog, NoteDialog, ProjectDialog, Toast } from "dialogs.slint";
 import { ConfirmDeleteAllDialog, CopyDialog, PasteDialog, SelectionBar } from "ai-dialogs.slint";
 import { SettingsDialog } from "sync-dialogs.slint";
+import { ShareDialog } from "share-dialogs.slint";
 
 export { Theme, AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem }
 
@@ -121,14 +122,42 @@ export component AppWindow inherits Window {
                         clicked => { AppState.open-copy-dialog(); }
                     }
 
-                    // Sharing arrives with Google Sheets.
-
-
+                    // Works in a project of the user's own, with a spreadsheet.
                     HeaderButton {
                         text: @tr("Поделиться");
                         icon: Icons.user-plus;
                         compact: root.compact-header;
-                        enabled: false;
+                        enabled: AppState.can-share;
+                        clicked => { AppState.open-share(); }
+                    }
+                }
+
+                // The script in the spreadsheet is older than the program.
+                if AppState.script-outdated: Rectangle {
+                    background: Theme.panel-bg;
+                    border-radius: Theme.radius-card;
+                    border-width: 1px;
+                    border-color: Theme.status-wip;
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 14px;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            text: @tr("Обновите скрипт в Google Таблице: эта версия DevNotes ждёт более новый. Скопируйте код, вставьте его в Apps Script вместо старого и разверните новую версию. Пока скрипт старый, изменения ждут на компьютере.");
+                            font-size: Theme.font-size-body;
+                            color: Theme.text;
+                            accessible-role: text;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                kind: 1;
+                                text: @tr("Скопировать код скрипта");
+                                clicked => { AppState.copy-script(); }
+                            }
+                        }
                     }
                 }
 
@@ -208,6 +237,11 @@ export component AppWindow inherits Window {
     }
 
     if AppState.settings-open: SettingsDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    if AppState.share-open: ShareDialog {
         width: root.width;
         height: root.height;
     }

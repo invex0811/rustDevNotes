@@ -69,6 +69,8 @@ export struct ProjectItem {
     name: string,
     count: int,
     shared: bool,
+    // The script could not open its spreadsheet on the last pull.
+    unavailable: bool,
 }
 
 export struct LabelItem {
@@ -312,4 +314,27 @@ export global AppState {
     callback migrate-later();
     callback disconnect();
     callback disconnect-confirm();
+
+    // The script in the spreadsheet is older than this program: a banner.
+    in property <bool> script-outdated;
+
+    // ---- shared projects ----
+    // "Поделиться" works in a project the user owns, with a spreadsheet.
+    in property <bool> can-share;
+    in property <bool> share-open;
+    // 0 share the current project, 1 connect someone else's.
+    in property <int> share-mode;
+    in property <string> share-project-name;
+    in-out property <string> share-email;
+    in property <string> share-link;
+    in-out property <string> join-link;
+    in property <bool> share-busy;
+    in property <string> share-busy-text;
+    in property <string> share-error;
+    callback open-share();
+    callback open-join();
+    callback close-share();
+    callback share-submit();
+    callback join-submit();
+    callback copy-share-link();
 }

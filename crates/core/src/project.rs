@@ -38,6 +38,7 @@ pub fn new_local_project(name: String, existing: &[Project], now: Timestamp) -> 
         order,
         added_at: now,
         removed: false,
+        shared: false,
     }
 }
 
@@ -48,9 +49,10 @@ pub fn active_projects(projects: &[Project]) -> Vec<&Project> {
     active
 }
 
-/// Shared projects are marked with an icon.
+/// Other people can edit it: the user shared it ("Поделиться") or joined
+/// someone else's ("Подключить общий проект"). Marked with an icon.
 pub fn is_shared(project: &Project) -> bool {
-    project.role == Role::Member
+    project.shared || project.role == Role::Member
 }
 
 #[cfg(test)]
@@ -59,6 +61,17 @@ mod tests {
 
     fn ts(iso: &str) -> Timestamp {
         Timestamp::parse(iso).expect("valid")
+    }
+
+    #[test]
+    fn shared_means_shared_by_the_owner_or_joined() {
+        let mut project = new_local_project("Игра".into(), &[], ts("2026-12-03T10:00:00.000Z"));
+        assert!(!is_shared(&project));
+        project.shared = true;
+        assert!(is_shared(&project));
+        project.shared = false;
+        project.role = Role::Member;
+        assert!(is_shared(&project));
     }
 
     #[test]

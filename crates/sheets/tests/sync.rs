@@ -373,7 +373,7 @@ async fn ping_reports_the_spreadsheet() {
     let google = Google::new();
     let info = sync::ping(&google).await.unwrap();
     assert_eq!(info.name, "DevNotes");
-    assert!(info.spreadsheet_id.starts_with("book-"));
+    assert!(info.spreadsheet_id.starts_with("fake-spreadsheet-id-"));
     let err = google.call("nope", json!({})).await.unwrap_err();
     assert!(matches!(err, SyncError::Script { ref code, .. } if code == "bad_request"));
 }

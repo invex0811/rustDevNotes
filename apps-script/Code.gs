@@ -24,7 +24,7 @@
 const SECRET = 'ЗАМЕНИТЕ_НА_СВОЙ_КЛЮЧ';
 
 /** Version of this script; the app asks to update it when it is older. */
-const VERSION = 1;
+const VERSION = 2;
 const SCHEMA_VERSION = 1;
 const SECRET_PLACEHOLDER = 'ЗАМЕНИТЕ_НА_СВОЙ_КЛЮЧ';
 const FOLDER_NAME = 'DevNotes';
@@ -48,9 +48,13 @@ const KEY_COLUMN = { meta: 'key', notes: 'id', labels: 'name', projects: 'id' };
  * is the time of the edit and can be hours older for an edit made offline.
  */
 const SYNCED_AT = 'synced_at';
-const EXTRA_COLUMNS = { notes: [SYNCED_AT] };
+const EXTRA_COLUMNS = { notes: [SYNCED_AT], projects: ['shared'] };
 /** Columns that are not text; everything else gets the plain text format «@». */
-const NOT_TEXT = ['pinned', 'archived', 'deleted', 'removed', 'order'];
+const NOT_TEXT = ['pinned', 'archived', 'deleted', 'removed', 'order', 'shared'];
+/** Labels every DevNotes has; they are never written to a labels sheet. */
+const BUILTIN_LABELS = ['идея', 'баг', 'фикс'];
+const PROJECT_NAME_MAX = 80;
+const PROJECT_TITLE_PREFIX = 'DevNotes — ';
 
 const PROP_FOLDER = 'folder_id';
 const PROP_HOME_MOVED = 'home_moved';
@@ -110,6 +114,9 @@ function handle(request) {
     case 'ping': return ping();
     case 'pull': return pull(request);
     case 'push': return push(request);
+    case 'create_project': return createProject(request);
+    case 'share_project': return shareProject(request);
+    case 'connect_project': return connectProject(request);
     default: throw failure('bad_request', 'Неизвестное действие: ' + request.action);
   }
 }
@@ -175,12 +182,16 @@ function pull(request) {
     }
     const projectNotes = openTable(book, 'notes', false);
     if (projectNotes) readNotes(projectNotes, text(project.id), since, notes);
+    // Labels of a project spreadsheet give colors to the labels its notes
+    // carry (a shared project's notes can carry labels of other people).
+    // A label no live note carries is left out: it was renamed or dropped.
     // The personal sheet wins when a label is in both.
     const projectLabels = openTable(book, 'labels', false);
-    if (projectLabels) {
+    if (projectLabels && projectNotes) {
+      const used = usedLabels(projectNotes);
       projectLabels.records().forEach(function (label) {
         const key = lower(label.name);
-        if (key === '' || seenLabels[key]) return;
+        if (key === '' || seenLabels[key] || !used[key]) return;
         seenLabels[key] = true;
         labels.push(label);
       });
@@ -208,6 +219,29 @@ function readNotes(table, project, since, out) {
     delete row[SYNCED_AT];
     out.push({ project: project, row: row });
   });
+}
+
+/** Lowercased names of the labels that live notes of a sheet carry. */
+function usedLabels(notesTable) {
+  const used = {};
+  notesTable.records().forEach(function (row) {
+    if (flag(row.deleted)) return;
+    labelNames(row.labels).forEach(function (name) { used[lower(name)] = true; });
+  });
+  return used;
+}
+
+/** The names in a `labels` cell: a JSON array of names. */
+function labelNames(cell) {
+  if (Array.isArray(cell)) return cell.map(text);
+  const raw = text(cell).trim();
+  if (raw === '') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(text) : [];
+  } catch (err) {
+    return [];
+  }
 }
 
 /**
@@ -261,6 +295,122 @@ function push(request) {
   });
   books.flush();
   return result;
+}
+
+/** One project row, as in `push`: a new project gets its spreadsheet. */
+function createProject(request) {
+  const row = request && request.row;
+  if (!row || text(row.id).trim() === '') throw failure('bad_request', 'У проекта нет id');
+  const table = openHome().table('projects');
+  const record = pushProject(table, row);
+  table.flush();
+  return { project: record };
+}
+
+/**
+ * Gives a person edit access to a project spreadsheet. Only the spreadsheet:
+ * neither the DevNotes folder nor the personal spreadsheet.
+ */
+function shareProject(request) {
+  const email = text(request.email).trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw failure('bad_email', 'Это не похоже на адрес почты');
+  }
+  const table = openHome().table('projects');
+  const found = table.find(text(request.project_id).trim());
+  if (!found) throw failure('no_project', 'Проекта ещё нет в таблице: дождитесь синхронизации');
+  const record = table.record(found);
+  if (text(record.role) === 'member') {
+    throw failure('not_owner', 'Делиться проектом может только его владелец');
+  }
+  const spreadsheetId = text(record.spreadsheet_id).trim();
+  if (spreadsheetId === '') throw failure('no_project', 'У проекта ещё нет таблицы: дождитесь синхронизации');
+  let book;
+  try {
+    book = SpreadsheetApp.openById(spreadsheetId);
+  } catch (err) {
+    throw failure('no_access', 'Нет доступа к таблице проекта');
+  }
+  try {
+    book.addEditor(email);
+  } catch (err) {
+    throw failure('share_failed', 'Google не выдал доступ: ' + message(err));
+  }
+  table.update(found, { shared: true });
+  table.flush();
+  return { project_id: text(record.id), spreadsheet_id: spreadsheetId, url: book.getUrl(), email: email };
+}
+
+/**
+ * Adds someone else's project spreadsheet to the projects sheet with
+ * `role = member`. It stays where its owner keeps it. Connecting it again
+ * brings back the same row.
+ */
+function connectProject(request) {
+  const spreadsheetId = spreadsheetIdFrom(request.link);
+  if (spreadsheetId === '') {
+    throw failure('bad_link', 'Это не похоже на ссылку на Google Таблицу');
+  }
+  const home = openHome();
+  if (spreadsheetId === home.book.getId()) {
+    throw failure('not_project', 'Это ваша личная таблица DevNotes, а не таблица проекта');
+  }
+  let book;
+  try {
+    book = SpreadsheetApp.openById(spreadsheetId);
+  } catch (err) {
+    throw failure('no_access',
+      'Нет доступа к таблице. Попросите владельца проекта нажать «Поделиться» и ввести почту вашего аккаунта Google');
+  }
+  const meta = openTable(book, 'meta', false);
+  if (!meta || meta.value('kind') !== 'project') {
+    throw failure('not_project', 'Это не таблица проекта DevNotes');
+  }
+
+  const table = home.table('projects');
+  const records = table.records();
+  let maxOrder = 0;
+  let existing = null;
+  records.forEach(function (record) {
+    maxOrder = Math.max(maxOrder, Number(record.order) || 0);
+    if (text(record.spreadsheet_id).trim() === spreadsheetId) existing = record;
+  });
+  if (existing) {
+    const found = table.find(text(existing.id).trim());
+    if (found && flag(existing.removed)) {
+      table.update(found, { removed: false });
+      existing.removed = false;
+    }
+    table.flush();
+    return { project: existing };
+  }
+
+  let name = meta.value('name').trim();
+  if (name === '') {
+    name = book.getName();
+    if (name.indexOf(PROJECT_TITLE_PREFIX) === 0) name = name.substring(PROJECT_TITLE_PREFIX.length);
+  }
+  const record = {
+    id: Utilities.getUuid(),
+    name: name.trim().substring(0, PROJECT_NAME_MAX) || 'Общий проект',
+    spreadsheet_id: spreadsheetId,
+    role: 'member',
+    order: maxOrder + 1,
+    added_at: new Date().toISOString(),
+    removed: false,
+    shared: true,
+  };
+  table.append(record);
+  table.flush();
+  return { project: record };
+}
+
+/** The id from a link to a spreadsheet, or the id itself; '' otherwise. */
+function spreadsheetIdFrom(link) {
+  const raw = text(link).trim();
+  const inLink = /\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{10,})/.exec(raw);
+  if (inLink) return inLink[1];
+  return /^[A-Za-z0-9_-]{20,}$/.test(raw) ? raw : '';
 }
 
 function pushProject(table, row) {
@@ -322,6 +472,7 @@ function pushNote(books, item, result) {
   } else {
     table.append(row);
   }
+  if (project !== NO_PROJECT && !flag(row.deleted)) books.keepLabels(project, row.labels);
 
   // Moved from another project: soft delete the copy left there.
   const from = text(item.from);
@@ -396,7 +547,7 @@ function folder() {
 }
 
 function projectBookTitle(name) {
-  return 'DevNotes — ' + name;
+  return PROJECT_TITLE_PREFIX + name;
 }
 
 function createProjectBook(name) {
@@ -426,34 +577,69 @@ function renameProjectBook(spreadsheetId, name) {
   }
 }
 
-/** Opens the note sheets of the personal spreadsheet and of projects, once each. */
+/**
+ * Opens the sheets of the personal spreadsheet and of projects, once each.
+ * Project spreadsheets of a shared project are written by the scripts of
+ * several people, and a script lock does not reach other scripts: rows are
+ * never deleted there and new rows go below whatever the sheet has now.
+ */
 function Books(home, projectsTable) {
   this.home = home;
   this.projectsTable = projectsTable;
+  this.books = {};
   this.tables = {};
   // One time for every row written by this call.
   this.stamp = new Date().toISOString();
 }
 
-Books.prototype.notes = function (project) {
-  if (this.tables[project]) return this.tables[project];
-  let table;
-  if (project === NO_PROJECT) {
-    table = this.home.table('notes');
-  } else {
-    const found = this.projectsTable.find(project);
-    const spreadsheetId = found ? text(this.projectsTable.record(found).spreadsheet_id).trim() : '';
-    if (spreadsheetId === '') throw new Error('Проекта нет в листе projects');
-    let book;
-    try {
-      book = SpreadsheetApp.openById(spreadsheetId);
-    } catch (err) {
-      throw new Error('Нет доступа к таблице проекта');
-    }
-    table = openTable(book, 'notes', true);
+Books.prototype.book = function (project) {
+  if (this.books[project]) return this.books[project];
+  const found = this.projectsTable.find(project);
+  const spreadsheetId = found ? text(this.projectsTable.record(found).spreadsheet_id).trim() : '';
+  if (spreadsheetId === '') throw new Error('Проекта нет в листе projects');
+  let book;
+  try {
+    book = SpreadsheetApp.openById(spreadsheetId);
+  } catch (err) {
+    throw new Error('Нет доступа к таблице проекта');
   }
-  this.tables[project] = table;
+  this.books[project] = book;
+  return book;
+};
+
+Books.prototype.table = function (project, name) {
+  const key = project + '/' + name;
+  if (this.tables[key]) return this.tables[key];
+  const table = project === NO_PROJECT
+    ? this.home.table(name)
+    : openTable(this.book(project), name, true);
+  this.tables[key] = table;
   return table;
+};
+
+Books.prototype.notes = function (project) {
+  return this.table(project, 'notes');
+};
+
+/**
+ * Copies the labels a note carries into the project's labels sheet, with the
+ * colors of the personal sheet, so everyone in the project sees them.
+ */
+Books.prototype.keepLabels = function (project, cell) {
+  const names = labelNames(cell).filter(function (name) {
+    return lower(name) !== '' && BUILTIN_LABELS.indexOf(lower(name)) === -1;
+  });
+  if (names.length === 0) return;
+  const projectLabels = this.table(project, 'labels');
+  const homeLabels = this.home.table('labels');
+  const stamp = this.stamp;
+  names.forEach(function (name) {
+    if (projectLabels.find(lower(name))) return;
+    const own = homeLabels.find(lower(name));
+    projectLabels.append(own
+      ? homeLabels.record(own)
+      : { name: name.trim(), color: 'gray', created_at: stamp });
+  });
 };
 
 Books.prototype.flush = function () {
@@ -632,7 +818,9 @@ Table.prototype.flush = function () {
   }
 
   if (this.appended.length > 0) {
-    const first = existing + 2;
+    // Below whatever the sheet has now: in a shared project another
+    // person's script may have added rows since this one read the sheet.
+    const first = Math.max(existing + 1, sheet.getLastRow()) + 1;
     const last = first + this.appended.length - 1;
     const maxRows = sheet.getMaxRows();
     if (last > maxRows) sheet.insertRowsAfter(maxRows, last - maxRows);

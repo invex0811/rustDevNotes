@@ -167,6 +167,26 @@ pub const CONNECTED: &str = "Таблица подключена";
 pub const DISCONNECT_SENDING: &str = "Отправляю изменения в таблицу…";
 pub const DISCONNECTED: &str = "Таблица отключена. Заметки в Google остались.";
 
+pub const OLD_SCRIPT: &str = "Скрипт в таблице устарел. Скопируйте новый код скрипта, вставьте его в Apps Script и разверните новую версию.";
+
+// ---- shared projects ----
+
+pub const BAD_EMAIL: &str = "Это не похоже на адрес почты. Пример: name@gmail.com";
+pub const BAD_LINK: &str = "Это не похоже на ссылку на Google Таблицу. Ссылка начинается с https://docs.google.com/spreadsheets/";
+pub const SHARING: &str = "Отправляю проект в таблицу и открываю доступ…";
+pub const JOINING: &str = "Открываю таблицу проекта и читаю заметки…";
+pub const LINK_COPIED: &str = "Ссылка скопирована";
+
+/// "Доступ открыт: friend@gmail.com"
+pub fn shared_with(email: &str) -> String {
+    format!("Доступ открыт: {email}")
+}
+
+/// "Проект «Игра» подключён"
+pub fn joined(name: &str) -> String {
+    format!("Проект «{name}» подключён")
+}
+
 /// "Перенести 12 заметок и 2 проекта в таблицу?"
 pub fn migrate_question(notes: usize, projects: usize) -> String {
     let notes_word = plural_ru(notes, "заметку", "заметки", "заметок");

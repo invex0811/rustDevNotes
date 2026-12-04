@@ -4,7 +4,7 @@
 pub const SCRIPT: &str = include_str!("../../../apps-script/Code.gs");
 
 /// The script version this program needs; older scripts must be updated.
-pub const SCRIPT_VERSION: u32 = 1;
+pub const SCRIPT_VERSION: u32 = 2;
 
 pub mod client;
 
@@ -19,5 +19,6 @@ pub mod connect;
 
 pub use connect::{META_SHEET_NAME, connect};
 pub mod secret;
+pub mod shared;
 
 pub use secret::{generate_key, script_with_key};

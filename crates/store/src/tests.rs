@@ -518,6 +518,7 @@ fn retries_wait_and_count() {
         order: 0,
         added_at: ts("2026-12-01T10:00:00.000Z"),
         removed: false,
+        shared: false,
     };
     store.save_project(&project).expect("project");
     let entry = store.outbox().expect("outbox").remove(0);
@@ -526,6 +527,25 @@ fn retries_wait_and_count() {
     store.outbox_retry(&[entry.id], later).expect("retry");
     assert_eq!(store.outbox().expect("outbox")[0].attempts, 1);
     assert_eq!(store.outbox_next_attempt().expect("next"), Some(later));
+}
+
+#[test]
+fn a_shared_project_stays_shared_and_is_not_queued_when_applied() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = tracked(&dir);
+    let project = Project {
+        id: "p1".into(),
+        name: "Игра".into(),
+        spreadsheet_id: "s1".into(),
+        role: Role::Member,
+        order: 3,
+        added_at: ts("2026-12-01T10:00:00.000Z"),
+        removed: false,
+        shared: true,
+    };
+    store.apply_project(&project).expect("apply");
+    assert_eq!(store.load_projects().expect("projects"), vec![project]);
+    assert_eq!(store.outbox_len().expect("outbox"), 0);
 }
 
 #[test]

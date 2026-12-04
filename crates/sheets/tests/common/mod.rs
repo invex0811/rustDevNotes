@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use boa_engine::{Context, Source};
 use devnotes_sheets::client::parse_response;
@@ -41,27 +42,51 @@ pub fn eval_text(context: &mut Context, code: &str) -> String {
 }
 
 /// One personal spreadsheet with its script, reachable like the web app.
+/// Several accounts can share one fake Google: each has its own personal
+/// spreadsheet and script, and they see each other's spreadsheets once
+/// shared.
 pub struct Google {
-    context: RefCell<Context>,
+    context: Rc<RefCell<Context>>,
+    account: String,
     /// While set, calls fail as if there were no network.
     pub offline: Cell<bool>,
     pub calls: Cell<usize>,
 }
 
+pub const OWNER: &str = "owner@example.com";
+
 impl Google {
     pub fn new() -> Self {
-        let mut context = engine(&script_with_key(), &[]);
-        eval_text(&mut context, "__active = __book('DevNotes'); 'ok'");
-        Self {
-            context: RefCell::new(context),
+        let context = Rc::new(RefCell::new(engine(&script_with_key(), &[])));
+        let google = Self {
+            context,
+            account: OWNER.to_owned(),
             offline: Cell::new(false),
             calls: Cell::new(0),
-        }
+        };
+        google.js("__active = __book('DevNotes'); 'ok'");
+        google
     }
 
-    /// Runs JavaScript against the fake (to look into sheets or prepare them).
+    /// Another Google account in the same fake, with its own personal
+    /// spreadsheet and its own copy of the script.
+    pub fn other_account(&self, email: &str) -> Self {
+        let google = Self {
+            context: Rc::clone(&self.context),
+            account: email.to_owned(),
+            offline: Cell::new(false),
+            calls: Cell::new(0),
+        };
+        google.js("__active = __book('DevNotes'); 'ok'");
+        google
+    }
+
+    /// Runs JavaScript against the fake as this account (to look into sheets
+    /// or prepare them).
     pub fn js(&self, code: &str) -> String {
-        eval_text(&mut self.context.borrow_mut(), code)
+        let mut context = self.context.borrow_mut();
+        eval_text(&mut context, &format!("__as('{}')", self.account));
+        eval_text(&mut context, code)
     }
 
     /// A sheet's rows as JSON objects.

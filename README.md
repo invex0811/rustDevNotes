@@ -30,7 +30,7 @@ cargo test --workspace
 
 ## Google Таблица
 
-Заметки можно синхронизировать со своей Google Таблицей через скрипт Apps Script, без проекта в Google Cloud. Как подключить: [docs/SETUP_SHEETS.md](docs/SETUP_SHEETS.md). Код скрипта: [apps-script/Code.gs](apps-script/Code.gs); тесты гоняют его в движке JavaScript Boa на подделке сервисов Google.
+Заметки можно синхронизировать со своей Google Таблицей через скрипт Apps Script, без проекта в Google Cloud, и делиться проектами с другими людьми. Как подключить и поделиться: [docs/SETUP_SHEETS.md](docs/SETUP_SHEETS.md). Код скрипта: [apps-script/Code.gs](apps-script/Code.gs); тесты гоняют его в движке JavaScript Boa на подделке сервисов Google.
 
 ## Claude Code
 

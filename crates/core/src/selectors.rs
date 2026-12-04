@@ -254,6 +254,7 @@ mod tests {
             order: 0,
             added_at: ts(1),
             removed,
+            shared: false,
         }
     }
 

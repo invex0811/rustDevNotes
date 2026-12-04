@@ -18,7 +18,7 @@ function call(body) {
 function ok(body) {
   var response = call(body);
   if (!response.ok) throw new Error(body.action + ' failed: ' + response.error);
-  eq(response.version, 1, 'version');
+  eq(response.version, VERSION, 'version');
   return response.data;
 }
 
@@ -51,7 +51,7 @@ var SCENARIOS = {
     var response = call({ action: 'ping', key: 'nope' });
     eq(response.ok, false);
     eq(response.code, 'bad_key');
-    eq(response.version, 1);
+    eq(response.version, VERSION);
   },
 
   busy_lock_is_reported: function () {
@@ -294,5 +294,112 @@ var SCENARIOS = {
     eq(ok({ action: 'push', notes: rows }).failed, []);
     eq(rowsOf(home, 'notes').length, 5);
     eq(home.getSheetByName('notes').format(6, 1), '@');
+  },
+
+  create_project_makes_its_spreadsheet: function () {
+    var home = setup();
+    var project = { id: 'p1', name: 'Игра', spreadsheet_id: '', role: 'owner', order: 1, added_at: '2026-12-01T10:00:00.000Z', removed: false };
+    var made = ok({ action: 'create_project', row: project }).project;
+    assert(made.spreadsheet_id !== '', 'spreadsheet made');
+    eq(__books[made.spreadsheet_id].getName(), 'DevNotes — Игра');
+    eq(rowsOf(home, 'projects').length, 1);
+    eq(call({ action: 'create_project' }).code, 'bad_request');
+  },
+
+  a_shared_project_is_connected_and_edited_by_another_account: function () {
+    var home = setup();
+    ok({ action: 'push', labels: [{ name: 'звук', row: { name: 'Звук', color: 'teal', created_at: '2026-12-01T10:00:00.000Z' } }] });
+    var project = { id: 'p1', name: 'Игра', spreadsheet_id: '', role: 'owner', order: 1, added_at: '2026-12-01T10:00:00.000Z', removed: false };
+    var spreadsheetId = ok({ action: 'push', projects: [{ row: project }] }).projects[0].spreadsheet_id;
+    ok({ action: 'push', notes: [{ project: 'p1', row: note('n1', { labels: '["Звук","Баг"]' }) }] });
+    var book = __books[spreadsheetId];
+    eq(rowsOf(book, 'labels').map(function (l) { return [l.name, l.color]; }), [['Звук', 'teal']], 'project labels');
+
+    eq(call({ action: 'share_project', project_id: 'p1', email: 'не почта' }).code, 'bad_email');
+    eq(call({ action: 'share_project', project_id: 'p9', email: 'friend@example.com' }).code, 'no_project');
+    var shared = ok({ action: 'share_project', project_id: 'p1', email: 'friend@example.com' });
+    eq(shared.url, 'https://docs.google.com/spreadsheets/d/' + spreadsheetId + '/edit');
+    eq(book.editors, ['friend@example.com']);
+    eq(rowsOf(home, 'projects')[0].shared, true, 'marked shared');
+    var ownersFolder = __files[spreadsheetId].parent;
+
+    // The other account, with its own personal spreadsheet and script.
+    __as('friend@example.com');
+    var friendHome = __book('Заметки друга');
+    __active = friendHome;
+    var connected = ok({ action: 'connect_project', link: shared.url }).project;
+    eq(connected.role, 'member');
+    eq(connected.name, 'Игра');
+    eq(connected.spreadsheet_id, spreadsheetId);
+    eq(ok({ action: 'connect_project', link: spreadsheetId }).project.id, connected.id, 'connected once');
+    eq(rowsOf(friendHome, 'projects').length, 1);
+    eq(call({ action: 'share_project', project_id: connected.id, email: 'x@example.com' }).code, 'not_owner');
+
+    var pulled = ok({ action: 'pull' });
+    var seen = pulledNote(pulled, 'n1')[0];
+    eq(seen.project, connected.id);
+    eq(pulled.labels.map(function (l) { return [l.name, l.color]; }), [['Звук', 'teal']], 'labels of the project');
+
+    seen.row.title = 'Поправил друг';
+    seen.row.updated_at = '2026-12-02T10:00:00.000Z';
+    seen.row.labels = '["Звук","Сеть"]';
+    ok({ action: 'push', notes: [{ project: connected.id, row: seen.row }] });
+    eq(__files[spreadsheetId].parent, ownersFolder, 'not moved by a member');
+
+    __as('owner@example.com');
+    var back = ok({ action: 'pull', since: '2026-12-01T12:00:00.000Z' });
+    eq(pulledNote(back, 'n1')[0].row.title, 'Поправил друг');
+    eq(back.labels.map(function (l) { return [l.name, l.color]; }), [['Звук', 'teal'], ['Сеть', 'gray']]);
+  },
+
+  connecting_a_spreadsheet_that_is_not_a_shared_project_fails: function () {
+    var home = setup();
+    var project = { id: 'p1', name: 'Игра', spreadsheet_id: '', role: 'owner', order: 1, added_at: '2026-12-01T10:00:00.000Z', removed: false };
+    var spreadsheetId = ok({ action: 'push', projects: [{ row: project }] }).projects[0].spreadsheet_id;
+    eq(call({ action: 'connect_project', link: 'привет' }).code, 'bad_link');
+    eq(call({ action: 'connect_project', link: home.getUrl() }).code, 'not_project');
+
+    __as('friend@example.com');
+    __active = __book('Заметки друга');
+    eq(call({ action: 'connect_project', link: 'https://docs.google.com/spreadsheets/d/' + spreadsheetId + '/edit#gid=0' }).code, 'no_access');
+    var other = __book('Чужая таблица', 'someone-elses-spreadsheet-id-123');
+    eq(call({ action: 'connect_project', link: other.getUrl() }).code, 'not_project');
+  },
+
+  removed_shared_project_comes_back_when_connected_again: function () {
+    var home = setup();
+    var project = __book('DevNotes — Сайт', 'shared-site-spreadsheet-id');
+    var meta = project.insertSheet('meta');
+    meta.getRange(1, 1, 3, 2).setValues([['key', 'value'], ['kind', 'project'], ['name', 'Сайт']]);
+    var first = ok({ action: 'connect_project', link: project.getUrl() }).project;
+    first.removed = true;
+    ok({ action: 'push', projects: [{ row: first }] });
+    var again = ok({ action: 'connect_project', link: project.getUrl() }).project;
+    eq(again.id, first.id);
+    eq(again.removed, false);
+    eq(rowsOf(home, 'projects')[0].removed, false);
+  },
+
+  rows_added_by_another_script_meanwhile_are_kept: function () {
+    var home = setup();
+    ok({ action: 'ping' });
+    var table = openTable(home, 'notes', true);
+    // Another person's script writes a row after this one read the sheet.
+    var sheet = home.getSheetByName('notes');
+    sheet.getRange(2, 1).setValues([['чужая']]);
+    table.append({ id: 'mine', title: 'Моя' });
+    table.flush();
+    eq(rowsOf(home, 'notes').map(function (row) { return row.id; }), ['чужая', 'mine']);
+  },
+
+  labels_no_live_note_carries_are_not_pulled_from_projects: function () {
+    setup();
+    var project = { id: 'p1', name: 'Игра', spreadsheet_id: '', role: 'owner', order: 1, added_at: '2026-12-01T10:00:00.000Z', removed: false };
+    var spreadsheetId = ok({ action: 'push', projects: [{ row: project }] }).projects[0].spreadsheet_id;
+    ok({ action: 'push', notes: [{ project: 'p1', row: note('n1', { labels: '["Старая"]' }) }] });
+    eq(ok({ action: 'pull' }).labels.map(function (l) { return l.name; }), ['Старая']);
+    ok({ action: 'push', notes: [{ project: 'p1', row: note('n1', { labels: '["Новая"]', updated_at: '2026-12-02T10:00:00.000Z' }) }] });
+    eq(rowsOf(__books[spreadsheetId], 'labels').length, 2, 'the old row stays in the sheet');
+    eq(ok({ action: 'pull' }).labels.map(function (l) { return l.name; }), ['Новая']);
   },
 };

@@ -2,7 +2,8 @@
 
 mod common;
 
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use common::Google;
@@ -96,4 +97,81 @@ fn without_network_changes_wait_in_the_database() {
     assert_eq!(queued.len(), 1);
     assert!(queued[0].attempts >= 1);
     drop(engine);
+}
+
+/// Counts the pulls, otherwise the fake Google.
+struct CountingPulls {
+    google: Google,
+    pulls: Arc<AtomicUsize>,
+}
+
+impl Api for CountingPulls {
+    async fn call(&self, action: &str, params: Value) -> Result<Value, SyncError> {
+        if action == "pull" {
+            self.pulls.fetch_add(1, Ordering::SeqCst);
+        }
+        self.google.call(action, params).await
+    }
+}
+
+#[test]
+fn shared_projects_are_read_on_a_timer_until_it_is_stopped() {
+    let dir = TempDir::new().unwrap();
+    let store = tracked_store(&dir);
+    let pulls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&pulls);
+    let (sender, events) = mpsc::channel();
+    let engine = Engine::start_with(
+        store.path().to_owned(),
+        move || {
+            Ok(CountingPulls {
+                google: Google::new(),
+                pulls: counter,
+            })
+        },
+        move |event| {
+            let _ = sender.send(event);
+        },
+    );
+    wait_for(&events, &Event::State(SyncState::Synced));
+    assert_eq!(pulls.load(Ordering::SeqCst), 1, "the pull on start");
+
+    engine.poll_every(Some(Duration::from_millis(100)));
+    std::thread::sleep(Duration::from_millis(1000));
+    let polled = pulls.load(Ordering::SeqCst);
+    assert!(polled >= 4, "pulls: {polled}");
+
+    engine.poll_every(None);
+    std::thread::sleep(Duration::from_millis(300));
+    let stopped = pulls.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(pulls.load(Ordering::SeqCst), stopped);
+}
+
+#[test]
+fn joining_a_project_is_answered_and_a_wrong_link_is_explained() {
+    let dir = TempDir::new().unwrap();
+    let store = tracked_store(&dir);
+    let (sender, events) = mpsc::channel();
+    let engine = Engine::start_with(
+        store.path().to_owned(),
+        || Ok(Google::new()),
+        move |event| {
+            let _ = sender.send(event);
+        },
+    );
+    wait_for(&events, &Event::State(SyncState::Synced));
+    let (reply, answer) = mpsc::channel();
+    engine.join("это не ссылка", move |result| {
+        let _ = reply.send(result);
+    });
+    let err = answer.recv_timeout(WAIT).unwrap().unwrap_err();
+    assert!(err.contains("ссылку"), "{err}");
+
+    let (reply, answer) = mpsc::channel();
+    engine.share("нет такого", "friend@example.com", move |result| {
+        let _ = reply.send(result);
+    });
+    let err = answer.recv_timeout(WAIT).unwrap().unwrap_err();
+    assert!(err.contains("Проекта"), "{err}");
 }

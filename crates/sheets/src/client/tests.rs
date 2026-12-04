@@ -5,6 +5,8 @@ use std::thread;
 
 use super::*;
 
+const V: u32 = crate::SCRIPT_VERSION;
+
 /// One request as the fake server saw it.
 #[derive(Debug)]
 struct Seen {
@@ -76,7 +78,7 @@ fn json_ok(data: &str) -> String {
     response(
         "200 OK",
         "Content-Type: application/json\r\n",
-        &format!(r#"{{"ok":true,"data":{data},"version":1}}"#),
+        &format!(r#"{{"ok":true,"data":{data},"version":{V}}}"#),
     )
 }
 
@@ -157,19 +159,21 @@ async fn sign_in_page_asks_for_access_for_everyone() {
 #[test]
 fn script_answers_are_read() {
     assert_eq!(
-        parse_response(r#"{"ok":true,"data":{"a":1},"version":1}"#),
+        parse_response(&format!(r#"{{"ok":true,"data":{{"a":1}},"version":{V}}}"#)),
         Ok(json!({ "a": 1 }))
     );
     assert_eq!(
-        parse_response(
-            r#"{"ok":false,"code":"bad_key","error":"Неверный секретный ключ","version":1}"#
-        ),
+        parse_response(&format!(
+            r#"{{"ok":false,"code":"bad_key","error":"Неверный секретный ключ","version":{V}}}"#
+        )),
         Err(SyncError::Script {
             code: "bad_key".into(),
             message: "Неверный секретный ключ".into()
         })
     );
-    let busy = parse_response(r#"{"ok":false,"code":"busy","error":"занято","version":1}"#);
+    let busy = parse_response(&format!(
+        r#"{{"ok":false,"code":"busy","error":"занято","version":{V}}}"#
+    ));
     assert!(busy.unwrap_err().is_temporary());
 }
 

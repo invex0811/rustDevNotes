@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use devnotes_core::labels::{is_same_label, label_key};
+use devnotes_core::project::is_shared;
 use devnotes_core::sheet_rows::{
     label_to_row, note_to_row, prefer_note, project_to_row, row_to_label, row_to_note,
     row_to_project,
@@ -20,6 +21,19 @@ use crate::client::{Api, SyncError};
 pub const PULL_MARGIN_MS: i64 = 10 * 60 * 1000;
 /// Changes sent in one call. Apps Script stops a call after 6 minutes.
 pub const MAX_BATCH: usize = 500;
+/// Meta key: JSON array of the ids of projects whose spreadsheets the script
+/// could not open on the last pull (access taken away, file deleted).
+pub const META_UNAVAILABLE: &str = "unavailable_projects";
+
+/// The ids in [`META_UNAVAILABLE`].
+pub fn unavailable_projects(store: &Store) -> Vec<String> {
+    store
+        .meta(META_UNAVAILABLE)
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default()
+}
 const RETRY_FIRST_MS: i64 = 5_000;
 /// The longest pause between attempts.
 pub const RETRY_MAX_MS: i64 = 5 * 60 * 1000;
@@ -45,7 +59,7 @@ fn project_id(key: &str) -> Option<String> {
     (key != NO_PROJECT && !key.is_empty()).then(|| key.to_owned())
 }
 
-fn text(value: &Value, key: &str) -> String {
+pub(crate) fn text(value: &Value, key: &str) -> String {
     value
         .get(key)
         .and_then(Value::as_str)
@@ -61,7 +75,7 @@ fn rows(value: &Value, key: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-fn object(value: &Value) -> Option<&Map<String, Value>> {
+pub(crate) fn object(value: &Value) -> Option<&Map<String, Value>> {
     value.as_object()
 }
 
@@ -485,22 +499,45 @@ pub fn apply_pull(store: &Store, pulled: &Pulled) -> Result<PullReport, StoreErr
             .filter(|p| !p.removed && !pulled.unavailable.contains(&p.id))
             .map(|p| p.id.as_str())
             .collect();
+        let shared: HashSet<&str> = pulled
+            .projects
+            .iter()
+            .filter(|p| is_shared(p))
+            .map(|p| p.id.as_str())
+            .collect();
         let pulled_ids: HashSet<&str> = pulled.notes.iter().map(|n| n.id.as_str()).collect();
         for note in local_notes.values() {
             let in_read_sheet = note
                 .project_id
                 .as_deref()
                 .is_none_or(|project| read.contains(project));
-            if in_read_sheet
-                && !pulled_ids.contains(note.id.as_str())
-                && !queued_notes.contains(&note.id)
+            if !in_read_sheet
+                || pulled_ids.contains(note.id.as_str())
+                || queued_notes.contains(&note.id)
             {
+                continue;
+            }
+            let in_shared = note
+                .project_id
+                .as_deref()
+                .is_some_and(|project| shared.contains(project));
+            if in_shared && !note.deleted {
+                // Scripts of different people cannot lock each other out, so
+                // two rows added at the same moment may land on one line.
+                // The sheet lost this note: send it again rather than drop it.
+                store.save_note(note)?;
+            } else {
                 store.remove_note(&note.id)?;
                 changed = true;
             }
         }
     }
 
+    let unavailable = serde_json::to_string(&pulled.unavailable).unwrap_or_default();
+    if store.meta(META_UNAVAILABLE)?.as_deref() != Some(unavailable.as_str()) {
+        store.set_meta(META_UNAVAILABLE, &unavailable)?;
+        changed = true;
+    }
     store.set_meta(META_LAST_PULL, &pulled.server_time.to_iso())?;
     Ok(PullReport {
         changed,

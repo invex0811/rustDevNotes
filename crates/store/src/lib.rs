@@ -302,7 +302,7 @@ impl Store {
 
     pub fn load_projects(&self) -> Result<Vec<Project>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, spreadsheet_id, role, sort_order, added_at, removed FROM projects",
+            "SELECT id, name, spreadsheet_id, role, sort_order, added_at, removed, shared FROM projects",
         )?;
         let projects = stmt
             .query_map([], |row| {
@@ -314,6 +314,7 @@ impl Store {
                     order: row.get(4)?,
                     added_at: timestamp(&row.get::<_, String>(5)?),
                     removed: row.get(6)?,
+                    shared: row.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -493,7 +494,7 @@ fn upsert_label(conn: &Connection, label: &CustomLabel) -> Result<()> {
 
 fn upsert_project(conn: &Connection, project: &Project) -> Result<()> {
     conn.execute(
-        "INSERT INTO projects(id, name, spreadsheet_id, role, sort_order, added_at, removed) \n         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \n         ON CONFLICT(id) DO UPDATE SET name = excluded.name, \n         spreadsheet_id = excluded.spreadsheet_id, role = excluded.role, \n         sort_order = excluded.sort_order, removed = excluded.removed",
+        "INSERT INTO projects(id, name, spreadsheet_id, role, sort_order, added_at, removed, shared) \n         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \n         ON CONFLICT(id) DO UPDATE SET name = excluded.name, \n         spreadsheet_id = excluded.spreadsheet_id, role = excluded.role, \n         sort_order = excluded.sort_order, removed = excluded.removed, \n         shared = excluded.shared",
         params![
             project.id,
             project.name,
@@ -501,7 +502,8 @@ fn upsert_project(conn: &Connection, project: &Project) -> Result<()> {
             project.role.as_str(),
             project.order,
             project.added_at.to_iso(),
-            project.removed
+            project.removed,
+            project.shared
         ],
     )?;
     Ok(())
