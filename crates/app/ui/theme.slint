@@ -1,0 +1,70 @@
+// Design tokens from the spec ("Дизайн и окно"). The only place colors,
+// radii and fonts are defined; components read them from here.
+
+export global Theme {
+    // Surfaces
+    out property <color> window-bg: #0F1115;
+    out property <color> sidebar-bg: #14171D;
+    out property <color> panel-bg: #171A21;
+    out property <color> card-bg: #1A1E26;
+    out property <color> border: #2A2F3A;
+    out property <color> divider: #232833;
+
+    // Interactive states (taken from the mockup: selected row uses the
+    // divider tone, selected segment uses the border tone).
+    out property <color> selected-bg: #232833;
+    out property <color> segment-selected-bg: #2A2F3A;
+    out property <color> hover-bg: #1A1E26;
+
+    // Text
+    out property <color> text: #E8EAF0;
+    out property <color> text-secondary: #B4BCCB;
+    out property <color> text-muted: #9AA3B2;
+
+    // Accent
+    out property <color> accent: #C6F04D;
+    out property <color> on-accent: #10130A;
+
+    // Statuses
+    out property <color> status-new: #AEB8CC;
+    out property <color> status-wip: #F5B544;
+    out property <color> status-done: #5BD68A;
+
+    // Built-in labels
+    out property <color> label-idea: #B79CFF;
+    out property <color> label-bug: #FF8A80;
+    out property <color> label-fix: #5CC8F0;
+
+    // Badge background = badge color with this alpha.
+    out property <float> badge-bg-alpha: 0.14;
+
+    // Card colors
+    out property <color> card-red: #261D1E;
+    out property <color> card-violet: #211E2C;
+    out property <color> card-green: #18231F;
+    out property <color> card-yellow: #272019;
+
+    // Radii
+    out property <length> radius-control: 8px;
+    out property <length> radius-card: 10px;
+    out property <length> radius-dialog: 14px;
+
+    // Fonts
+    out property <string> font-text: "Inter";
+    out property <string> font-mono: "JetBrains Mono";
+    out property <length> font-size-title: 26px;
+    out property <length> font-size-body: 14px;
+    out property <length> font-size-nav: 15px;
+    out property <length> font-size-small: 13px;
+    out property <length> font-size-mono: 12px;
+    out property <length> font-size-caption: 11px;
+
+    // Sizes
+    out property <length> sidebar-width: 240px;
+    out property <length> control-height: 40px;
+    out property <length> nav-item-height: 38px;
+    out property <length> icon-size: 16px;
+
+    // Motion: short transitions on hover only.
+    out property <duration> hover-duration: 120ms;
+}
