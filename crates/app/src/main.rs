@@ -74,7 +74,8 @@ fn run(data: &std::path::Path) -> Result<()> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name(RENDERER.into())
-        // Dark title bar; Windows ignores it where it is not supported.
+        // Dark title bar (DWMWA_USE_IMMERSIVE_DARK_MODE); `window` then
+        // paints it in the window's own colors where Windows 11 allows.
         .with_winit_window_attributes_hook(|attributes| {
             attributes.with_theme(Some(slint::winit_030::winit::window::Theme::Dark))
         })
@@ -111,10 +112,17 @@ fn run(data: &std::path::Path) -> Result<()> {
     let window = AppWindow::new().context("failed to create the main window")?;
     window::restore(window.window(), settings.window);
     let app = controller::App::start(&window, store, data.to_owned(), credentials, settings.board)?;
+    let theme = window.global::<Theme>();
+    let title = win32::TitleColors {
+        caption: theme.get_window_bg(),
+        text: theme.get_text_secondary(),
+        border: theme.get_divider(),
+    };
     let tracker = window::Tracker::install(
         window.window(),
         settings.window,
         key,
+        title,
         controller::window_events(&app),
     );
     start_updates(&window, &app, data);

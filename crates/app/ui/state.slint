@@ -73,6 +73,9 @@ export struct ProjectItem {
     unavailable: bool,
     // The first letter of the name, the project's mark in the narrow sidebar.
     initial: string,
+    // The project's square in the sidebar: an index into Theme.tag-color,
+    // derived from the id (display only, not stored).
+    color: int,
 }
 
 export struct LabelItem {
@@ -114,7 +117,7 @@ export struct ChecklistItem {
 
 export global AppState {
     // ---- scope and sidebar ----
-    // 0 all notes, 1 inbox, 2 archive, 3 review, 4 project.
+    // 0 all notes, 1 inbox, 2 archive, 3 review, 4 project, 5 no project.
     in property <int> scope-kind: 0;
     in property <string> scope-project-id;
     in property <string> scope-title;
@@ -122,6 +125,7 @@ export global AppState {
     in property <int> count-inbox;
     in property <int> count-archive;
     in property <int> count-review;
+    in property <int> count-no-project;
     in property <[ProjectItem]> projects;
     in property <[int]> status-counts: [0, 0, 0];
     in property <[LabelItem]> labels;
@@ -140,6 +144,13 @@ export global AppState {
     // ---- search ----
     in-out property <string> search-text;
     callback search-edited(string);
+
+    // ---- header ----
+    callback open-palette();
+    // "+ Новая": the quick input of the grid.
+    callback new-note();
+    // Bumped by Rust to put the keyboard in the quick input.
+    in property <int> quick-focus-token;
 
     // ---- quick input ----
     in-out property <string> quick-text;
@@ -289,7 +300,9 @@ export global AppState {
     // ---- Google Sheet sync ----
     // 0 only on this computer, 1 synced, 2 saving, 3 offline, 4 error.
     in property <int> sync-state: 0;
-    in property <string> sync-text: "только на этом компьютере";
+    in property <string> sync-text: "Только на этом компьютере";
+    // The sync card's first line: "Google Таблица" or "Локально".
+    in property <string> sync-title;
     callback sync-clicked();
 
     // Settings: 0 overview, 1 connect form, 2 move local notes, 3 disconnect.

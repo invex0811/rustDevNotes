@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, RECT,
 };
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute,
+};
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -66,6 +69,44 @@ pub fn mark_window(hwnd: isize, key: u64) {
     let ok = unsafe { SetPropW(hwnd as HWND, name.as_ptr(), key as usize as HANDLE) };
     if ok == 0 {
         tracing::warn!("could not mark the main window");
+    }
+}
+
+/// Colors of the system title bar, taken from the theme.
+#[derive(Debug, Clone, Copy)]
+pub struct TitleColors {
+    pub caption: slint::Color,
+    pub text: slint::Color,
+    pub border: slint::Color,
+}
+
+/// Paints the system title bar and border in the window's own colors.
+/// Windows 11 only; older versions ignore the attributes and keep the dark
+/// title bar winit already asked for.
+pub fn paint_title_bar(hwnd: isize, colors: TitleColors) {
+    // COLORREF is 0x00BBGGRR.
+    let colorref = |c: slint::Color| {
+        u32::from(c.red()) | u32::from(c.green()) << 8 | u32::from(c.blue()) << 16
+    };
+    for (attribute, color) in [
+        (DWMWA_CAPTION_COLOR, colors.caption),
+        (DWMWA_TEXT_COLOR, colors.text),
+        (DWMWA_BORDER_COLOR, colors.border),
+    ] {
+        let value = colorref(color);
+        // SAFETY: `hwnd` is the live main window; `value` is a COLORREF on
+        // the stack and the size passed is its size.
+        let result = unsafe {
+            DwmSetWindowAttribute(
+                hwnd as HWND,
+                attribute as u32,
+                (&value as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
+        if result != 0 {
+            tracing::debug!(attribute, result, "title bar color not applied");
+        }
     }
 }
 

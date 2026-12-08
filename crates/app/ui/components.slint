@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
 
 // Small square icon tinted with a theme color.
 export component Icon inherits Image {
@@ -29,13 +30,63 @@ export component FocusRing inherits Rectangle {
     accessible-role: none;
 }
 
-// Uppercase monospace caption above a sidebar group ("ПРОЕКТЫ").
+// Uppercase monospace caption above a group ("ПРОЕКТЫ", "МЕТКИ").
 export component SectionTitle inherits Text {
     font-family: Theme.font-mono;
     font-size: Theme.font-size-caption;
-    letter-spacing: 1.5px;
+    letter-spacing: Theme.caption-letter-spacing;
     color: Theme.text-muted;
     accessible-role: text;
+}
+
+// A key or a shortcut, as a small monospace chip ("Ctrl K", "Enter").
+export component Kbd inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.text-muted;
+    width: label.preferred-width + 12px;
+    height: 20px;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: none;
+    label := Text {
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-family: Theme.font-mono;
+        font-size: Theme.font-size-caption;
+        color: root.tone;
+    }
+}
+
+// Status of a note: an empty ring (new), a filled dot (in progress) or a
+// check (done).
+export component StatusIcon inherits Rectangle {
+    in property <int> status;
+    in property <length> size: 12px;
+    width: root.size;
+    height: root.size;
+    accessible-role: none;
+
+    if root.status == 0: Rectangle {
+        width: root.size - 2px;
+        height: root.size - 2px;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: Theme.status-new;
+    }
+    if root.status == 1: Rectangle {
+        width: root.size - 2px;
+        height: root.size - 2px;
+        border-radius: self.width / 2;
+        background: Theme.status-wip;
+    }
+    if root.status == 2: Icon {
+        width: root.size + 2px;
+        height: root.size + 2px;
+        source: Icons.check;
+        tint: Theme.status-done;
+    }
 }
 
 // Counter at the right edge of a sidebar row. `highlight` draws the accent
@@ -43,17 +94,17 @@ export component SectionTitle inherits Text {
 export component Counter inherits Rectangle {
     in property <int> value;
     in property <bool> highlight;
-    width: max(20px, label.preferred-width + 12px);
-    height: 20px;
+    width: max(18px, label.preferred-width + (root.highlight ? 12px : 4px));
+    height: 18px;
     border-radius: self.height / 2;
     background: root.highlight ? Theme.accent : transparent;
     label := Text {
         text: root.value;
         font-family: Theme.font-mono;
-        font-size: Theme.font-size-mono;
-        font-weight: root.highlight ? 600 : 400;
+        font-size: Theme.font-size-caption;
+        font-weight: root.highlight ? 500 : 400;
         color: root.highlight ? Theme.on-accent : Theme.text-muted;
-        horizontal-alignment: center;
+        horizontal-alignment: root.highlight ? center : right;
         vertical-alignment: center;
     }
 }
@@ -65,7 +116,43 @@ export global SidebarHint {
     in-out property <length> y;
 }
 
-// One row of the sidebar: section, project, status or label.
+// A square marker with a dashed outline ("Без проекта"). Slint has no
+// dashed borders, so it is drawn from short segments.
+component DashedSquare inherits Rectangle {
+    in property <color> line;
+    width: 10px;
+    height: 10px;
+    for i in 3: Rectangle {
+        x: i * 4px;
+        y: 0;
+        width: 2px;
+        height: 1px;
+        background: root.line;
+    }
+    for i in 3: Rectangle {
+        x: i * 4px;
+        y: root.height - 1px;
+        width: 2px;
+        height: 1px;
+        background: root.line;
+    }
+    for i in 3: Rectangle {
+        x: 0;
+        y: i * 4px;
+        width: 1px;
+        height: 2px;
+        background: root.line;
+    }
+    for i in 3: Rectangle {
+        x: root.width - 1px;
+        y: i * 4px;
+        width: 1px;
+        height: 2px;
+        background: root.line;
+    }
+}
+
+// One row of the sidebar: area, project or label.
 export component NavItem inherits Rectangle {
     // The narrow sidebar: only the icon, marker or `initial` is shown, and
     // the name appears beside the strip on hover.
@@ -77,9 +164,11 @@ export component NavItem inherits Rectangle {
     in property <bool> show-count: true;
     in property <bool> selected;
     in property <bool> highlight-count;
-    // Leading marker: a round dot for statuses, a square for labels.
+    // Leading marker: a round dot for labels, a square for projects.
     in property <color> marker-color: transparent;
     in property <bool> square-marker;
+    // A dashed square ("Без проекта").
+    in property <bool> dashed-marker;
     in property <image> icon;
     in property <bool> shared;
     // A project whose spreadsheet the script could not open.
@@ -88,8 +177,12 @@ export component NavItem inherits Rectangle {
     // Shows a pencil button on hover instead of the counter.
     in property <bool> editable;
     in property <string> edit-label;
+    // A shortcut at the right end instead of the counter ("Ctrl ,").
+    in property <string> shortcut;
     callback clicked;
     callback edit;
+
+    property <color> fg: root.selected ? Theme.text : root.muted ? Theme.text-muted : Theme.text-secondary;
 
     height: Theme.nav-item-height;
     border-radius: Theme.radius-control;
@@ -129,8 +222,8 @@ export component NavItem inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: root.compact ? 0 : 14px;
-        padding-right: root.compact ? 0 : 10px;
+        padding-left: root.compact ? 0 : 10px;
+        padding-right: root.compact ? 0 : 8px;
         spacing: 10px;
         alignment: root.compact ? center : stretch;
 
@@ -141,24 +234,39 @@ export component NavItem inherits Rectangle {
                 height: 24px;
                 border-radius: 6px;
                 border-width: 1px;
-                border-color: root.unavailable ? Theme.danger : Theme.border;
+                border-color: root.unavailable ? Theme.danger : root.marker-color != transparent ? root.marker-color : Theme.border;
                 Text {
                     text: root.initial;
                     font-size: Theme.font-size-small;
                     font-weight: 600;
-                    color: root.unavailable ? Theme.danger : Theme.text-secondary;
+                    color: root.unavailable ? Theme.danger : root.fg;
                     accessible-role: none;
                 }
             }
         }
 
-        if root.marker-color != transparent: VerticalLayout {
+        if !(root.compact && root.initial != "") && root.marker-color != transparent: VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 8px;
-                height: 8px;
-                border-radius: root.square-marker ? 2px : 4px;
-                background: root.marker-color;
+                width: 16px;
+                height: 16px;
+                Rectangle {
+                    width: root.square-marker ? 10px : 8px;
+                    height: self.width;
+                    border-radius: root.square-marker ? 3px : self.width / 2;
+                    background: root.marker-color;
+                }
+            }
+        }
+
+        if root.dashed-marker: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                DashedSquare {
+                    line: root.fg;
+                }
             }
         }
 
@@ -166,7 +274,7 @@ export component NavItem inherits Rectangle {
             alignment: center;
             Icon {
                 source: root.icon;
-                tint: root.muted ? Theme.text-muted : Theme.text-secondary;
+                tint: root.fg;
             }
         }
 
@@ -176,14 +284,14 @@ export component NavItem inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             font-size: Theme.font-size-nav;
-            font-weight: root.selected ? 600 : 500;
-            color: root.muted ? Theme.text-muted : Theme.text;
+            font-weight: 500;
+            color: root.fg;
         }
 
         if root.shared && !root.compact: VerticalLayout {
             alignment: center;
             Icon {
-                source: @image-url("../assets/icons/lucide/users.svg");
+                source: Icons.users;
                 tint: Theme.text-muted;
                 width: 14px;
                 height: 14px;
@@ -193,7 +301,7 @@ export component NavItem inherits Rectangle {
         if root.unavailable && !root.compact: VerticalLayout {
             alignment: center;
             Icon {
-                source: @image-url("../assets/icons/lucide/cloud-off.svg");
+                source: Icons.cloud-off;
                 tint: Theme.danger;
                 width: 14px;
                 height: 14px;
@@ -207,7 +315,7 @@ export component NavItem inherits Rectangle {
             Rectangle {
                 property <bool> active: touch.has-hover || edit-touch.has-hover || focus.has-focus || edit-focus.has-focus;
                 width: 36px;
-                height: 24px;
+                height: 22px;
                 Counter {
                     x: parent.width - self.width;
                     y: (parent.height - self.height) / 2;
@@ -216,17 +324,17 @@ export component NavItem inherits Rectangle {
                 }
                 Rectangle {
                     x: parent.width - self.width;
-                    width: 24px;
+                    width: 22px;
                     border-radius: 6px;
                     opacity: parent.active ? 1 : 0;
-                    background: edit-touch.has-hover ? Theme.selected-bg : transparent;
+                    background: edit-touch.has-hover ? Theme.segment-selected-bg : transparent;
                     accessible-role: button;
                     accessible-label: root.edit-label;
                     accessible-action-default => { root.edit(); }
                     Icon {
-                        source: @image-url("../assets/icons/lucide/pencil.svg");
-                        width: 14px;
-                        height: 14px;
+                        source: Icons.pencil;
+                        width: 13px;
+                        height: 13px;
                         tint: Theme.text-secondary;
                     }
                     edit-focus := KeyActivate {
@@ -243,7 +351,17 @@ export component NavItem inherits Rectangle {
             }
         }
 
-        if root.show-count && !root.editable && !root.compact: VerticalLayout {
+        if root.shortcut != "" && !root.compact: VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.shortcut;
+                font-family: Theme.font-mono;
+                font-size: Theme.font-size-caption;
+                color: Theme.text-muted;
+            }
+        }
+
+        if root.show-count && !root.editable && !root.compact && root.shortcut == "": VerticalLayout {
             alignment: center;
             Counter {
                 value: root.count;
@@ -272,7 +390,7 @@ export component NavItem inherits Rectangle {
 }
 
 // Bordered header button with an icon and a label. In compact mode only the
-// icon is shown and the label moves to the tooltip-free accessible label.
+// icon is shown and the label moves to the accessible label.
 export component HeaderButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -315,8 +433,8 @@ export component HeaderButton inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: root.compact ? 12px : 14px;
-        padding-right: root.compact ? 12px : 16px;
+        padding-left: root.compact ? 10px : 12px;
+        padding-right: root.compact ? 10px : 14px;
         spacing: 8px;
         alignment: center;
 
@@ -331,14 +449,14 @@ export component HeaderButton inherits Rectangle {
         if !root.compact: Text {
             text: root.text;
             vertical-alignment: center;
-            font-size: Theme.font-size-body;
-            font-weight: 600;
+            font-size: Theme.font-size-small;
+            font-weight: 500;
             color: Theme.text;
         }
     }
 }
 
-// Two-segment switch "Сетка / Доска".
+// Two-segment switch "Сетка | Доска".
 export component SegmentedSwitch inherits Rectangle {
     in property <string> first;
     in property <string> second;
@@ -347,15 +465,15 @@ export component SegmentedSwitch inherits Rectangle {
     callback selected(int);
 
     horizontal-stretch: 0;
-    height: Theme.control-height;
+    height: 32px;
     border-radius: Theme.radius-control;
     border-width: 1px;
-    border-color: Theme.border;
+    border-color: Theme.divider;
     background: Theme.panel-bg;
     accessible-role: tab-list;
 
     HorizontalLayout {
-        padding: 4px;
+        padding: 3px;
         spacing: 2px;
 
         for label[index] in [root.first, root.second]: Rectangle {
@@ -381,13 +499,13 @@ export component SegmentedSwitch inherits Rectangle {
             }
 
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
+                padding-left: 12px;
+                padding-right: 12px;
                 Text {
                     text: label;
                     vertical-alignment: center;
-                    font-size: Theme.font-size-body;
-                    font-weight: 600;
+                    font-size: Theme.font-size-small;
+                    font-weight: 500;
                     color: root.current == index ? Theme.text : Theme.text-secondary;
                 }
             }
@@ -444,17 +562,17 @@ export component SearchField inherits Rectangle {
     border-radius: Theme.radius-control;
     border-width: 1px;
     border-color: input.has-focus ? Theme.accent : Theme.border;
-    background: Theme.panel-bg;
+    background: Theme.input-bg;
 
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
+        padding-left: 12px;
+        padding-right: 12px;
         spacing: 10px;
 
         VerticalLayout {
             alignment: center;
             Icon {
-                source: @image-url("../assets/icons/lucide/search.svg");
+                source: Icons.search;
                 tint: Theme.text-muted;
             }
         }
@@ -480,7 +598,7 @@ export component SearchField inherits Rectangle {
                 single-line: true;
                 font-size: Theme.font-size-body;
                 color: Theme.text;
-                selection-background-color: Theme.accent.with-alpha(0.35);
+                selection-background-color: Theme.match-bg;
                 selection-foreground-color: Theme.text;
                 accessible-role: text-input;
                 accessible-label: root.placeholder;
@@ -494,7 +612,8 @@ export component SearchField inherits Rectangle {
                     if (action == 6) { self.redo(); return accept; }
                     reject
                 }
-                edited => { root.edited(self.text); }            }
+                edited => { root.edited(self.text); }
+            }
         }
     }
 
@@ -508,11 +627,16 @@ export component TextField inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <length> font-size: Theme.font-size-body;
     in property <int> font-weight: 400;
+    in property <string> font-family: Theme.font-text;
     in property <bool> bordered: true;
     // Hides the text, for secret keys.
     in property <bool> password;
+    out property <bool> has-input-focus: input.has-focus;
     callback edited(string);
     callback accepted();
+    // Keys the field does not use itself (arrows, Tab, Esc); return true
+    // when handled.
+    callback special-key(KeyEvent) -> bool;
 
     public function focus-input() {
         input.focus();
@@ -523,11 +647,11 @@ export component TextField inherits Rectangle {
     border-radius: Theme.radius-control;
     border-width: root.bordered ? 1px : 0;
     border-color: input.has-focus ? Theme.accent : Theme.border;
-    background: root.bordered ? Theme.window-bg : transparent;
+    background: root.bordered ? Theme.input-bg : transparent;
 
     HorizontalLayout {
-        padding-left: root.bordered ? 14px : 0;
-        padding-right: root.bordered ? 14px : 0;
+        padding-left: root.bordered ? 12px : 0;
+        padding-right: root.bordered ? 12px : 0;
 
         Rectangle {
             if input.text == "": Text {
@@ -536,6 +660,7 @@ export component TextField inherits Rectangle {
                 text: root.placeholder;
                 vertical-alignment: center;
                 overflow: elide;
+                font-family: root.font-family;
                 font-size: root.font-size;
                 font-weight: root.font-weight;
                 color: Theme.text-muted;
@@ -548,10 +673,11 @@ export component TextField inherits Rectangle {
                 vertical-alignment: center;
                 single-line: true;
                 input-type: root.password ? InputType.password : InputType.text;
+                font-family: root.font-family;
                 font-size: root.font-size;
                 font-weight: root.font-weight;
                 color: Theme.text;
-                selection-background-color: Theme.accent.with-alpha(0.35);
+                selection-background-color: Theme.match-bg;
                 selection-foreground-color: Theme.text;
                 accessible-role: text-input;
                 accessible-label: root.label != "" ? root.label : root.placeholder;
@@ -563,26 +689,30 @@ export component TextField inherits Rectangle {
                     if (action == 4) { self.cut(); return accept; }
                     if (action == 5) { self.undo(); return accept; }
                     if (action == 6) { self.redo(); return accept; }
+                    if (root.special-key(event)) { return accept; }
                     reject
                 }
-                edited => { root.edited(self.text); }                accepted => { root.accepted(); }
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(); }
             }
         }
     }
 }
 
-// Status as an oval button with a dot and a border. Click cycles the status.
+// Status as a button with its icon and name. Click cycles the status.
 export component StatusPill inherits Rectangle {
     in property <int> status;
     in property <string> text;
     in property <string> hint;
+    in property <bool> menu;
     callback clicked;
 
-    height: 24px;
-    border-radius: self.height / 2;
+    height: 28px;
+    width: row.preferred-width;
+    border-radius: Theme.radius-control;
     border-width: 1px;
-    border-color: Theme.status-color(root.status);
-    background: touch.has-hover ? Theme.status-color(root.status).with-alpha(0.24) : Theme.status-color(root.status).with-alpha(Theme.badge-bg-alpha);
+    border-color: Theme.border;
+    background: touch.has-hover ? Theme.hover-bg : transparent;
     animate background { duration: Theme.hover-duration; }
     accessible-role: button;
     accessible-label: root.text;
@@ -598,26 +728,30 @@ export component StatusPill inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    HorizontalLayout {
+    row := HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        spacing: 6px;
+        spacing: 8px;
         alignment: center;
         VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
-                background: Theme.status-color(root.status);
-            }
+            StatusIcon { status: root.status; }
         }
         Text {
             text: root.text;
             vertical-alignment: center;
-            font-family: Theme.font-mono;
-            font-size: 12px;
-            color: Theme.status-color(root.status);
+            font-size: Theme.font-size-small;
+            font-weight: 500;
+            color: Theme.text;
+        }
+        if root.menu: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.chevron-down;
+                width: 14px;
+                height: 14px;
+                tint: Theme.text-muted;
+            }
         }
     }
 
@@ -626,12 +760,13 @@ export component StatusPill inherits Rectangle {
     }
 }
 
-// Label as a rectangular badge without a border.
+// Label as a rectangular badge without a border: the color at 14 % behind
+// the colored name.
 export component LabelBadge inherits Rectangle {
     in property <string> text;
     in property <int> tone;
-    height: 24px;
-    border-radius: 5px;
+    height: 22px;
+    border-radius: Theme.radius-label;
     background: Theme.tag-color(root.tone).with-alpha(Theme.badge-bg-alpha);
     accessible-role: AccessibleRole.text;
     accessible-label: root.text;
@@ -642,9 +777,41 @@ export component LabelBadge inherits Rectangle {
             text: root.text;
             vertical-alignment: center;
             overflow: elide;
-            font-family: Theme.font-mono;
-            font-size: 12px;
+            font-size: Theme.font-size-mono;
+            font-weight: 500;
             color: Theme.tag-color(root.tone);
+        }
+    }
+}
+
+// "ИИ · Claude Code (MCP)": where an AI card came from.
+export component AiMark inherits Rectangle {
+    in property <string> text;
+    height: 20px;
+    width: mark-row.preferred-width;
+    border-radius: Theme.radius-label;
+    background: Theme.ai-bg;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    mark-row := HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: 5px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.sparkles;
+                width: 12px;
+                height: 12px;
+                tint: Theme.ai-text;
+            }
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-caption;
+            color: Theme.ai-text;
         }
     }
 }
@@ -667,7 +834,7 @@ export component CheckBox inherits Rectangle {
     accessible-action-default => { root.toggled(); }
 
     if root.checked: Icon {
-        source: @image-url("../assets/icons/lucide/check.svg");
+        source: Icons.check;
         width: 12px;
         height: 12px;
         tint: Theme.on-accent;
@@ -697,25 +864,31 @@ export component CheckBox inherits Rectangle {
 }
 
 // Text button. `kind`: 0 secondary, 1 primary (accent), 2 danger,
-// 3 filled neutral ("Принять" on review cards).
+// 3 filled neutral ("Принять" on review cards), 4 quiet (no border).
 export component Button inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <int> kind: 0;
     in property <bool> enabled: true;
-    in property <length> font-size: Theme.font-size-body;
+    in property <length> font-size: Theme.font-size-small;
+    // A shortcut after the label, in monospace ("Ctrl K").
+    in property <string> shortcut;
     callback clicked;
+
+    property <color> fg: root.kind == 1 ? Theme.on-accent : root.kind == 2 ? Theme.danger : Theme.text;
 
     horizontal-stretch: 0;
     height: Theme.control-height;
-    min-width: row.preferred-width + 32px;
+    min-width: row.preferred-width + 28px;
     border-radius: Theme.radius-control;
-    border-width: root.kind == 1 || (root.kind == 3 && !focus.has-focus) ? 0 : 1px;
+    border-width: root.kind == 1 || root.kind == 4 || (root.kind == 3 && !focus.has-focus) ? 0 : 1px;
     border-color: focus.has-focus ? (root.kind == 1 ? Theme.text : Theme.accent) : Theme.border;
     background: root.kind == 1
-        ? (touch.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        ? (touch.pressed ? Theme.accent.darker(0.08) : touch.has-hover ? Theme.accent.brighter(0.06) : Theme.accent)
         : root.kind == 3 ? (touch.has-hover ? Theme.segment-selected-bg.brighter(0.15) : Theme.segment-selected-bg)
-        : (touch.has-hover && root.enabled ? Theme.hover-bg : Theme.panel-bg);
+        : (touch.pressed && root.enabled ? Theme.pressed-bg
+            : touch.has-hover && root.enabled ? Theme.hover-bg
+            : root.kind == 4 ? transparent : Theme.card-bg);
     opacity: root.enabled ? 1.0 : 0.45;
     animate background { duration: Theme.hover-duration; }
     accessible-role: button;
@@ -742,12 +915,14 @@ export component Button inherits Rectangle {
 
     row := HorizontalLayout {
         alignment: center;
-        spacing: 8px;
+        spacing: 6px;
         if root.icon.width > 0: VerticalLayout {
             alignment: center;
             Icon {
                 source: root.icon;
-                tint: root.kind == 1 ? Theme.on-accent : root.kind == 2 ? Theme.danger : Theme.text;
+                width: 15px;
+                height: 15px;
+                tint: root.fg;
             }
         }
         Text {
@@ -755,8 +930,15 @@ export component Button inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
             font-size: root.font-size;
-            font-weight: 600;
-            color: root.kind == 1 ? Theme.on-accent : root.kind == 2 ? Theme.danger : Theme.text;
+            font-weight: root.kind == 1 ? 600 : 500;
+            color: root.fg;
+        }
+        if root.shortcut != "": Text {
+            text: root.shortcut;
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-caption;
+            color: root.kind == 1 ? Theme.on-accent.with-alpha(0.7) : Theme.text-muted;
         }
     }
 }
@@ -766,13 +948,13 @@ export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <string> label;
     in property <color> tint: Theme.text-secondary;
-    in property <length> icon-size: 18px;
+    in property <length> icon-size: 16px;
     callback clicked;
 
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     border-radius: Theme.radius-control;
-    background: touch.has-hover || focus.has-focus ? Theme.hover-bg : transparent;
+    background: touch.pressed ? Theme.pressed-bg : touch.has-hover || focus.has-focus ? Theme.selected-bg : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
@@ -798,6 +980,10 @@ export component IconButton inherits Rectangle {
         height: root.icon-size;
         tint: touch.has-hover ? Theme.text : root.tint;
     }
+
+    if focus.has-focus: FocusRing {
+        border-radius: parent.border-radius;
+    }
 }
 
 // Selectable rounded chip ("В проект" choices).
@@ -806,12 +992,12 @@ export component Chip inherits Rectangle {
     in property <bool> selected;
     callback clicked;
 
-    height: 32px;
-    min-width: label.preferred-width + 30px;
-    border-radius: self.height / 2;
+    height: 28px;
+    min-width: label.preferred-width + 24px;
+    border-radius: Theme.radius-control;
     border-width: 1px;
     border-color: root.selected ? Theme.accent : Theme.border;
-    background: touch.has-hover ? Theme.hover-bg : transparent;
+    background: root.selected ? Theme.selected-bg : touch.has-hover ? Theme.hover-bg : transparent;
     accessible-role: radio-button;
     accessible-checked: root.selected;
     accessible-label: root.text;
@@ -830,8 +1016,8 @@ export component Chip inherits Rectangle {
         text: root.text;
         horizontal-alignment: center;
         vertical-alignment: center;
-        font-size: Theme.font-size-body;
-        font-weight: root.selected ? 600 : 500;
+        font-size: Theme.font-size-small;
+        font-weight: 500;
         color: root.selected ? Theme.text : Theme.text-secondary;
     }
 
@@ -845,7 +1031,7 @@ export component ColorSwatch inherits Rectangle {
     in property <color> fill;
     in property <bool> selected;
     in property <string> label;
-    in property <length> size: 32px;
+    in property <length> size: 28px;
     callback clicked;
 
     width: root.size;

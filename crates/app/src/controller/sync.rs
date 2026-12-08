@@ -114,7 +114,10 @@ impl App {
                 match &state {
                     SyncState::Error(message) => self.sync_error = message.clone(),
                     SyncState::OldScript => self.sync_error = strings::OLD_SCRIPT.to_owned(),
-                    SyncState::Synced => self.sync_error.clear(),
+                    SyncState::Synced => {
+                        self.sync_error.clear();
+                        self.synced_at = Some(Instant::now());
+                    }
                     _ => {}
                 }
                 self.sync_state = state;
@@ -123,19 +126,49 @@ impl App {
         }
     }
 
-    fn show_sync_state(&self) {
+    /// Minutes since the last finished sync, while the state is "synced".
+    fn synced_minutes(&self) -> Option<u64> {
+        let synced = self.engine.is_some() && self.sync_state == SyncState::Synced;
+        synced
+            .then_some(self.synced_at?)
+            .map(|at| at.elapsed().as_secs() / 60)
+    }
+
+    /// Moves "Синхронизировано · N мин" on as time passes; called every
+    /// second by the watch timer, writes only when the minute changes.
+    pub(super) fn tick_sync_age(&mut self) {
+        let minutes = self.synced_minutes();
+        if minutes != self.sync_age_shown {
+            self.show_sync_state();
+        }
+    }
+
+    fn show_sync_state(&mut self) {
         let Some(ui) = self.ui() else { return };
         let state = ui.global::<AppState>();
+        let minutes = self.synced_minutes();
+        self.sync_age_shown = minutes;
         let (index, text) = match (&self.engine, &self.sync_state) {
-            (None, _) => (0, strings::SYNC_LOCAL),
-            (Some(_), SyncState::Synced) => (1, strings::SYNC_DONE),
-            (Some(_), SyncState::Saving) => (2, strings::SYNC_SAVING),
-            (Some(_), SyncState::Offline) => (3, strings::SYNC_OFFLINE),
-            (Some(_), SyncState::Error(_)) => (4, strings::SYNC_ERROR),
-            (Some(_), SyncState::OldScript) => (4, strings::SYNC_ERROR),
+            (None, _) => (0, strings::SYNC_LOCAL.to_owned()),
+            (Some(_), SyncState::Synced) => (
+                1,
+                minutes.map_or_else(|| strings::SYNC_DONE.to_owned(), strings::synced_ago),
+            ),
+            (Some(_), SyncState::Saving) => (2, strings::SYNC_SAVING.to_owned()),
+            (Some(_), SyncState::Offline) => (3, strings::SYNC_OFFLINE.to_owned()),
+            (Some(_), SyncState::Error(_)) => (4, strings::SYNC_ERROR.to_owned()),
+            (Some(_), SyncState::OldScript) => (4, strings::SYNC_ERROR.to_owned()),
         };
         state.set_sync_state(index);
         state.set_sync_text(text.into());
+        state.set_sync_title(
+            if self.engine.is_some() {
+                strings::SYNC_TITLE_SHEET
+            } else {
+                strings::SYNC_TITLE_LOCAL
+            }
+            .into(),
+        );
         state.set_sync_error(self.sync_error.as_str().into());
         state.set_script_outdated(self.engine.is_some() && self.sync_state == SyncState::OldScript);
         state.set_sheet_connected(self.credentials.is_some());

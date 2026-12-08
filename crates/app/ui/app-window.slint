@@ -8,7 +8,7 @@ import "../assets/fonts/JetBrainsMono-Medium.ttf";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem } from "state.slint";
-import { Button, HeaderButton, SearchField, SegmentedSwitch, SidebarHint } from "components.slint";
+import { Button, FocusRing, Icon, KeyActivate, Kbd, SegmentedSwitch, SidebarHint } from "components.slint";
 import { Sidebar } from "sidebar.slint";
 import { NotesView } from "notes-view.slint";
 import { LabelDialog, NoteDialog, ProjectDialog, Toast } from "dialogs.slint";
@@ -17,6 +17,60 @@ import { SettingsDialog } from "sync-dialogs.slint";
 import { ShareDialog } from "share-dialogs.slint";
 
 export { Theme, AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem }
+
+// "Поиск, заметки и команды" in the middle of the header: a button that
+// opens the command palette.
+component SearchButton inherits Rectangle {
+    in property <bool> compact;
+    callback clicked;
+
+    height: 34px;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.accent : touch.has-hover ? Theme.popup-border : Theme.border;
+    background: Theme.input-bg;
+    animate border-color { duration: Theme.hover-duration; }
+    accessible-role: button;
+    accessible-label: @tr("Поиск, заметки и команды");
+    accessible-description: "Ctrl K";
+    accessible-action-default => { root.clicked(); }
+
+    focus := KeyActivate {
+        activate => { root.clicked(); }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 7px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.search;
+                width: 15px;
+                height: 15px;
+                tint: Theme.text-muted;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.compact ? @tr("Поиск") : @tr("Поиск, заметки и команды");
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: Theme.font-size-small;
+            color: Theme.text-muted;
+        }
+        VerticalLayout {
+            alignment: center;
+            Kbd { text: "Ctrl K"; }
+        }
+    }
+}
 
 export component AppWindow inherits Window {
     title: "DevNotes";
@@ -29,10 +83,10 @@ export component AppWindow inherits Window {
     default-font-family: Theme.font-text;
     default-font-size: Theme.font-size-body;
 
-    // Header buttons drop their labels when the full row no longer fits.
+    // The header shortens its search text when the full row no longer fits.
     // Set imperatively on resize: a plain binding would form a loop, because
     // the window's own size constraints come from this layout.
-    property <length> compact-below: 1360px;
+    property <length> compact-below: 1180px;
     property <bool> compact-header: false;
     // Below this the sidebar collapses to a strip of icons.
     property <length> narrow-below: 1100px;
@@ -45,7 +99,7 @@ export component AppWindow inherits Window {
     forward-focus: shortcuts;
 
     // When the last dialog closes, the keyboard comes back to the window,
-    // so Ctrl+N, Ctrl+F and Tab work without a click.
+    // so the shortcuts and Tab work without a click.
     property <bool> any-dialog: AppState.dialog-open || AppState.label-dialog-open
         || AppState.project-dialog-open || AppState.copy-dialog-open
         || AppState.paste-dialog-open || AppState.confirm-delete-all-open
@@ -57,8 +111,8 @@ export component AppWindow inherits Window {
     }
 
     // Window-wide shortcuts. Keys typed into fields bubble up here when the
-    // field does not use them. Ctrl+N / Ctrl+F also work in the Russian
-    // layout, where the same keys produce "т" and "а".
+    // field does not use them. Letters also work in the Russian layout,
+    // where the same keys produce "т", "а" and "л".
     shortcuts := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape && AppState.selection-count > 0) {
@@ -67,11 +121,12 @@ export component AppWindow inherits Window {
             }
             if (event.modifiers.control && !event.modifiers.alt) {
                 if (event.text == "n" || event.text == "N" || event.text == "т" || event.text == "Т") {
-                    notes.focus-quick-input();
+                    AppState.new-note();
                     return accept;
                 }
-                if (event.text == "f" || event.text == "F" || event.text == "а" || event.text == "А") {
-                    search.focus-input();
+                if (event.text == "k" || event.text == "K" || event.text == "л" || event.text == "Л"
+                    || event.text == "f" || event.text == "F" || event.text == "а" || event.text == "А") {
+                    AppState.open-palette();
                     return accept;
                 }
             }
@@ -85,137 +140,179 @@ export component AppWindow inherits Window {
 
             VerticalLayout {
                 horizontal-stretch: 1;
-                // The notes area starts 10px further left, so a card's
-                // selection box has room; the header gets the 10px back.
-                padding-left: 22px;
-                padding-right: 32px;
-                padding-top: 24px;
-                spacing: 20px;
+                spacing: 0;
 
-                // Header
-                HorizontalLayout {
-                    padding-left: 10px;
-                    spacing: 14px;
+                // Header: path, search, view switch, "+ Новая".
+                Rectangle {
+                    height: Theme.header-height;
 
-                    Text {
-                        text: AppState.scope-title;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 0;
-                        min-width: 100px;
-                        max-width: 360px;
-                        font-size: Theme.font-size-title;
-                        font-weight: 600;
-                        color: Theme.text;
-                        accessible-role: text;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.divider;
                     }
 
-                    search := SearchField {
-                        placeholder: @tr("Поиск: текст и решения");
-                        min-width: 160px;
-                        horizontal-stretch: 1;
-                        text <=> AppState.search-text;
-                        edited(text) => { AppState.search-edited(text); }
-                    }
-
-                    SegmentedSwitch {
-                        first: @tr("Сетка");
-                        second: @tr("Доска");
-                        current: AppState.board-switch;
-                        selected(index) => { AppState.set-board(index == 1); }
-                    }
-
-                    HeaderButton {
-                        text: @tr("Вставить от ИИ");
-                        icon: Icons.clipboard-paste;
-                        compact: root.compact-header;
-                        clicked => { AppState.open-paste-dialog(); }
-                    }
-
-                    HeaderButton {
-                        text: @tr("Скопировать для ИИ");
-                        icon: Icons.copy;
-                        compact: root.compact-header;
-                        clicked => { AppState.open-copy-dialog(); }
-                    }
-
-                    // Works in a project of the user's own, with a spreadsheet.
-                    HeaderButton {
-                        text: @tr("Поделиться");
-                        icon: Icons.user-plus;
-                        compact: root.compact-header;
-                        enabled: AppState.can-share;
-                        clicked => { AppState.open-share(); }
-                    }
-                }
-
-                // The script in the spreadsheet is older than the program.
-                if AppState.script-outdated: Rectangle {
-                    background: Theme.panel-bg;
-                    border-radius: Theme.radius-card;
-                    border-width: 1px;
-                    border-color: Theme.status-wip;
                     HorizontalLayout {
-                        padding: 14px;
-                        spacing: 14px;
-                        Text {
+                        padding-left: Theme.space-xl;
+                        padding-right: Theme.space-xxl;
+                        spacing: Theme.space-s;
+
+                        // Path: "Проекты / Rogue Keep"
+                        HorizontalLayout {
                             horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
-                            text: @tr("Обновите скрипт в Google Таблице: эта версия DevNotes ждёт более новый. Скопируйте код, вставьте его в Apps Script вместо старого и разверните новую версию. Пока скрипт старый, изменения ждут на компьютере.");
-                            font-size: Theme.font-size-body;
-                            color: Theme.text;
+                            min-width: 120px;
+                            spacing: 6px;
                             accessible-role: text;
+                            accessible-label: AppState.scope-kind == 4 ? @tr("Проекты / {}", AppState.scope-title) : AppState.scope-title;
+                            if AppState.scope-kind == 4: Text {
+                                text: @tr("Проекты");
+                                vertical-alignment: center;
+                                font-size: Theme.font-size-body;
+                                color: Theme.text-muted;
+                                accessible-role: none;
+                            }
+                            if AppState.scope-kind == 4: Text {
+                                text: "/";
+                                vertical-alignment: center;
+                                font-size: Theme.font-size-body;
+                                color: Theme.text-muted;
+                                accessible-role: none;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: AppState.scope-title;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                font-size: Theme.font-size-body;
+                                font-weight: 500;
+                                color: Theme.text;
+                                accessible-role: none;
+                            }
                         }
+
                         VerticalLayout {
                             alignment: center;
-                            Button {
-                                kind: 1;
-                                text: @tr("Скопировать код скрипта");
-                                clicked => { AppState.copy-script(); }
+                            SearchButton {
+                                min-width: 180px;
+                                preferred-width: 420px;
+                                max-width: 440px;
+                                compact: root.compact-header;
+                                clicked => { AppState.open-palette(); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            alignment: end;
+                            spacing: Theme.space-s;
+
+                            VerticalLayout {
+                                alignment: center;
+                                SegmentedSwitch {
+                                    first: @tr("Сетка");
+                                    second: @tr("Доска");
+                                    current: AppState.board-switch;
+                                    selected(index) => { AppState.set-board(index == 1); }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: 1;
+                                    height: 32px;
+                                    icon: Icons.plus;
+                                    text: @tr("Новая");
+                                    clicked => { AppState.new-note(); }
+                                }
                             }
                         }
                     }
                 }
 
-                // Under the header: the board hint, or the review actions.
-                if AppState.view-mode == 1: HorizontalLayout {
-                    padding-left: 10px;
-                    Text {
-                        text: @tr("Перетащите карточку в другую колонку, чтобы сменить статус");
-                        font-size: Theme.font-size-body;
-                        color: Theme.text-muted;
-                    }
-                }
-                if AppState.view-mode == 2: HorizontalLayout {
-                    padding-left: 10px;
-                    spacing: 12px;
-                    height: Theme.control-height;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: @tr("Эти карточки создал ИИ. В сетке и на доске их не видно, пока вы их не примете.");
-                        vertical-alignment: center;
-                        overflow: elide;
-                        font-size: Theme.font-size-body;
-                        color: Theme.text-muted;
-                    }
-                    if AppState.count-review > 0: Button {
-                        kind: 2;
-                        text: @tr("Удалить все");
-                        clicked => { AppState.delete-all(); }
-                    }
-                    if AppState.count-review > 0: Button {
-                        kind: 1;
-                        text: @tr("Принять все ({})", AppState.count-review);
-                        clicked => { AppState.accept-all(); }
-                    }
-                }
-
-                notes := NotesView {
+                // Content. The notes area starts 10px further left, so a
+                // card's selection box has room.
+                VerticalLayout {
                     vertical-stretch: 1;
+                    padding-left: Theme.space-xl - 10px;
+                    padding-right: Theme.space-xxl;
+                    padding-top: Theme.space-l;
+                    spacing: Theme.space-m;
+
+                    // The script in the spreadsheet is older than the program.
+                    if AppState.script-outdated: Rectangle {
+                        background: Theme.panel-bg;
+                        border-radius: Theme.radius-card;
+                        border-width: 1px;
+                        border-color: Theme.tag-amber;
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 14px;
+                            Text {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                text: @tr("Обновите скрипт в Google Таблице: эта версия DevNotes ждёт более новый. Скопируйте код, вставьте его в Apps Script вместо старого и разверните новую версию. Пока скрипт старый, изменения ждут на компьютере.");
+                                font-size: Theme.font-size-body;
+                                color: Theme.text;
+                                accessible-role: text;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: 1;
+                                    text: @tr("Скопировать код скрипта");
+                                    clicked => { AppState.copy-script(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Under the header: the board hint, or the review actions.
+                    if AppState.view-mode == 1: HorizontalLayout {
+                        padding-left: 10px;
+                        Text {
+                            text: @tr("Перетащите карточку в другую колонку, чтобы сменить статус");
+                            font-size: Theme.font-size-small;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if AppState.view-mode == 2: HorizontalLayout {
+                        padding-left: 10px;
+                        spacing: 12px;
+                        height: Theme.control-height;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: @tr("Эти карточки создал ИИ. В сетке и на доске их не видно, пока вы их не примете.");
+                            vertical-alignment: center;
+                            overflow: elide;
+                            font-size: Theme.font-size-small;
+                            color: Theme.text-muted;
+                        }
+                        if AppState.count-review > 0: Button {
+                            kind: 2;
+                            text: @tr("Удалить все");
+                            clicked => { AppState.delete-all(); }
+                        }
+                        if AppState.count-review > 0: Button {
+                            kind: 1;
+                            text: @tr("Принять все ({})", AppState.count-review);
+                            clicked => { AppState.accept-all(); }
+                        }
+                    }
+
+                    notes := NotesView {
+                        vertical-stretch: 1;
+                    }
                 }
             }
         }
+    }
+
+    // Rust asks for the quick input after "+ Новая" switched the view.
+    property <int> quick-focus-token: AppState.quick-focus-token;
+    changed quick-focus-token => {
+        notes.focus-quick-input();
     }
 
     // The name of the narrow sidebar's row under the mouse.
@@ -225,9 +322,9 @@ export component AppWindow inherits Window {
         width: hint-text.preferred-width + 20px;
         height: 28px;
         border-radius: 6px;
-        background: Theme.panel-bg;
+        background: Theme.card-bg;
         border-width: 1px;
-        border-color: Theme.border;
+        border-color: Theme.popup-border;
         drop-shadow-blur: 8px;
         drop-shadow-color: Theme.shadow-soft;
         accessible-role: none;

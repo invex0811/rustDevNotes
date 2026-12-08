@@ -10,7 +10,7 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{PhysicalPosition, PhysicalSize};
 
 use crate::settings::Placement;
-use crate::win32;
+use crate::win32::{self, TitleColors};
 
 /// Puts the window where it was. Called before it is shown: Slint then
 /// creates the native window with these values, so it does not jump.
@@ -31,21 +31,25 @@ pub fn restore(window: &slint::Window, placement: Option<Placement>) {
 pub struct Tracker {
     normal: Cell<Option<Placement>>,
     marked: Cell<bool>,
+    title: TitleColors,
 }
 
 impl Tracker {
     /// Follows the window; `start` is the place it was restored to. Slint
     /// keeps one winit hook per window and a later one replaces this one,
-    /// so every other reader of the events goes in `also`.
+    /// so every other reader of the events goes in `also`. `title` paints
+    /// the system title bar once the native window exists.
     pub fn install(
         window: &slint::Window,
         start: Option<Placement>,
         key: u64,
+        title: TitleColors,
         mut also: impl FnMut(&winit::event::WindowEvent) + 'static,
     ) -> Rc<Tracker> {
         let tracker = Rc::new(Tracker {
             normal: Cell::new(start),
             marked: Cell::new(false),
+            title,
         });
         let weak = Rc::downgrade(&tracker);
         window.on_winit_window_event(move |window, event| {
@@ -63,7 +67,10 @@ impl Tracker {
         let first = !self.marked.replace(true);
         if first {
             match hwnd(window) {
-                Some(hwnd) => win32::mark_window(hwnd, key),
+                Some(hwnd) => {
+                    win32::mark_window(hwnd, key);
+                    win32::paint_title_bar(hwnd, self.title);
+                }
                 None => tracing::warn!("no native handle of the main window"),
             }
         }

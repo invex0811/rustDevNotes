@@ -151,11 +151,23 @@ pub fn project_error(error: ProjectNameError) -> &'static str {
 
 // ---- Google Sheet sync ----
 
-pub const SYNC_LOCAL: &str = "только на этом компьютере";
-pub const SYNC_DONE: &str = "синхронизировано";
-pub const SYNC_SAVING: &str = "сохраняю…";
-pub const SYNC_OFFLINE: &str = "нет сети, изменения сохранятся позже";
-pub const SYNC_ERROR: &str = "ошибка скрипта";
+pub const SYNC_LOCAL: &str = "Только на этом компьютере";
+pub const SYNC_DONE: &str = "Синхронизировано";
+pub const SYNC_SAVING: &str = "Сохраняю…";
+pub const SYNC_OFFLINE: &str = "Нет сети, изменения сохранятся позже";
+pub const SYNC_ERROR: &str = "Ошибка скрипта";
+/// The sync card's first line.
+pub const SYNC_TITLE_SHEET: &str = "Google Таблица";
+pub const SYNC_TITLE_LOCAL: &str = "Локально";
+
+/// "Синхронизировано · 2 мин": how long ago the last sync finished.
+pub fn synced_ago(minutes: u64) -> String {
+    match minutes {
+        0 => format!("{SYNC_DONE} · только что"),
+        1..=59 => format!("{SYNC_DONE} · {minutes} мин"),
+        _ => format!("{SYNC_DONE} · {} ч", minutes / 60),
+    }
+}
 
 pub const MCP_COMMAND_COPIED: &str =
     "Команда скопирована. Выполните её в терминале, где работает Claude Code.";

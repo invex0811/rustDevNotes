@@ -189,6 +189,10 @@ pub struct App {
     sync_state: SyncState,
     /// The last error the sync reported, for the settings dialog.
     sync_error: String,
+    /// When the sync last finished, for "Синхронизировано · 2 мин".
+    synced_at: Option<Instant>,
+    /// The minutes the sync card shows now.
+    sync_age_shown: Option<u64>,
     /// When the window last asked for a pull on getting focus.
     last_focus_pull: Option<Instant>,
     /// The key made for a spreadsheet not connected yet. It stays until
@@ -285,6 +289,8 @@ impl App {
             engine: None,
             sync_state: SyncState::Synced,
             sync_error: String::new(),
+            synced_at: None,
+            sync_age_shown: None,
             last_focus_pull: None,
             new_key: None,
             poll_every: None,
@@ -379,6 +385,7 @@ impl App {
             self.sync_external();
         }
         self.update_poll();
+        self.tick_sync_age();
     }
 
     /// Picks up what `devnotes.exe mcp` (or another copy of the program)
@@ -895,6 +902,7 @@ impl App {
             Scope::Inbox => (1, "", strings::INBOX.to_owned()),
             Scope::Archive => (2, "", strings::ARCHIVE.to_owned()),
             Scope::Review => (3, "", strings::REVIEW.to_owned()),
+            Scope::NoProject => (5, "", strings::NO_PROJECT.to_owned()),
             Scope::Project(id) => (
                 4,
                 id.as_str(),
@@ -918,6 +926,7 @@ impl App {
         state.set_count_inbox(counts.inbox as i32);
         state.set_count_archive(counts.archive as i32);
         state.set_count_review(counts.review as i32);
+        state.set_count_no_project(counts.no_project as i32);
         state.set_status_counts(ModelRc::new(VecModel::from(
             counts
                 .statuses
@@ -944,6 +953,7 @@ impl App {
                 shared: is_shared(p),
                 unavailable: unavailable.contains(&p.id),
                 initial: initial(&p.name).into(),
+                color: project_color(&p.id),
             })
             .collect();
         if projects != self.sidebar_projects {
@@ -1004,6 +1014,7 @@ impl App {
             2 => Scope::Archive,
             3 => Scope::Review,
             4 => Scope::Project(project_id.to_owned()),
+            5 => Scope::NoProject,
             _ => Scope::All,
         };
         // "В проект" follows the open project.
@@ -1068,6 +1079,21 @@ impl App {
     }
 
     // ---- quick input ----
+
+    /// "+ Новая" and Ctrl+N: the grid's quick input, switching to the grid
+    /// first. From "Архив" and "На проверку" it goes to all notes.
+    fn new_note(&mut self) {
+        if matches!(self.scope, Scope::Archive | Scope::Review) {
+            self.select_scope(0, "");
+        }
+        if self.board {
+            self.set_board(false);
+        }
+        if let Some(ui) = self.ui() {
+            let state = ui.global::<AppState>();
+            state.set_quick_focus_token(state.get_quick_focus_token().wrapping_add(1));
+        }
+    }
 
     fn set_quick_hint(&self, label: Option<&str>) {
         let Some(ui) = self.ui() else { return };
@@ -2103,6 +2129,10 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     on!(on_edit_label, |a, name| a.open_label_dialog(Some(&name)));
 
     on!(on_search_edited, |a, text| a.search(&text));
+    on!(on_new_note, |a| a.new_note());
+    on!(on_open_palette, |_a| tracing::debug!(
+        "command palette requested"
+    ));
 
     on!(on_quick_edited, |a, text| a.quick_edited(&text));
     on_change!(on_quick_submit, |a| a.quick_submit());
@@ -2209,6 +2239,18 @@ fn merge_dialog_edits(fresh: &Note, typed: &Note, base: Option<&Note>) -> Note {
     apply_bug_rules(Some(fresh), &mut merged);
     merged.updated_at = merged.updated_at.max(typed.updated_at);
     merged
+}
+
+/// The color of a project's square in the sidebar, an index into the label
+/// palette. Taken from the id (FNV-1a), so it stays the same everywhere and
+/// across renames; it is not stored.
+fn project_color(id: &str) -> i32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in id.bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    (hash % LabelColor::ALL.len() as u32) as i32
 }
 
 /// The first letter or digit of a name, upper-cased: "мой сайт" → "М".
