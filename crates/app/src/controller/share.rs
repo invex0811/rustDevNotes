@@ -78,7 +78,7 @@ impl App {
         state.set_share_open(true);
     }
 
-    fn open_share(&mut self) {
+    pub(super) fn open_share(&mut self) {
         let Some(name) = self.shareable_project().map(|p| p.name.clone()) else {
             return;
         };

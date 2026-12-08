@@ -11,7 +11,8 @@ import { AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, Projec
 import { Button, FocusRing, Icon, KeyActivate, Kbd, SegmentedSwitch, SidebarHint } from "components.slint";
 import { Sidebar } from "sidebar.slint";
 import { NotesView } from "notes-view.slint";
-import { LabelDialog, NoteDialog, ProjectDialog, Toast } from "dialogs.slint";
+import { LabelDialog, ProjectDialog, Toast } from "dialogs.slint";
+import { NoteScreen } from "note-screen.slint";
 import { ConfirmDeleteAllDialog, CopyDialog, PasteDialog, SelectionBar } from "ai-dialogs.slint";
 import { SettingsDialog } from "sync-dialogs.slint";
 import { ShareDialog } from "share-dialogs.slint";
@@ -232,78 +233,52 @@ export component AppWindow inherits Window {
 
                 // Content. The notes area starts 10px further left, so a
                 // card's selection box has room.
-                VerticalLayout {
+                Rectangle {
                     vertical-stretch: 1;
-                    padding-left: Theme.space-xl - 10px;
-                    padding-right: Theme.space-xxl;
-                    padding-top: Theme.space-l;
-                    spacing: Theme.space-m;
+                    VerticalLayout {
+                        visible: !AppState.dialog-open;
+                        vertical-stretch: 1;
+                        padding-left: Theme.space-xl - 10px;
+                        padding-right: Theme.space-xxl;
+                        padding-top: Theme.space-l;
+                        spacing: Theme.space-m;
 
-                    // The script in the spreadsheet is older than the program.
-                    if AppState.script-outdated: Rectangle {
-                        background: Theme.panel-bg;
-                        border-radius: Theme.radius-card;
-                        border-width: 1px;
-                        border-color: Theme.tag-amber;
-                        HorizontalLayout {
-                            padding: 14px;
-                            spacing: 14px;
-                            Text {
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                wrap: word-wrap;
-                                text: @tr("Обновите скрипт в Google Таблице: эта версия DevNotes ждёт более новый. Скопируйте код, вставьте его в Apps Script вместо старого и разверните новую версию. Пока скрипт старый, изменения ждут на компьютере.");
-                                font-size: Theme.font-size-body;
-                                color: Theme.text;
-                                accessible-role: text;
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                Button {
-                                    kind: 1;
-                                    text: @tr("Скопировать код скрипта");
-                                    clicked => { AppState.copy-script(); }
+                        // The script in the spreadsheet is older than the program.
+                        if AppState.script-outdated: Rectangle {
+                            background: Theme.panel-bg;
+                            border-radius: Theme.radius-card;
+                            border-width: 1px;
+                            border-color: Theme.tag-amber;
+                            HorizontalLayout {
+                                padding: 14px;
+                                spacing: 14px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                    text: @tr("Обновите скрипт в Google Таблице: эта версия DevNotes ждёт более новый. Скопируйте код, вставьте его в Apps Script вместо старого и разверните новую версию. Пока скрипт старый, изменения ждут на компьютере.");
+                                    font-size: Theme.font-size-body;
+                                    color: Theme.text;
+                                    accessible-role: text;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Button {
+                                        kind: 1;
+                                        text: @tr("Скопировать код скрипта");
+                                        clicked => { AppState.copy-script(); }
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Under the header: the board hint, or the review actions.
-                    if AppState.view-mode == 1: HorizontalLayout {
-                        padding-left: 10px;
-                        Text {
-                            text: @tr("Перетащите карточку в другую колонку, чтобы сменить статус");
-                            font-size: Theme.font-size-small;
-                            color: Theme.text-muted;
-                        }
-                    }
-                    if AppState.view-mode == 2: HorizontalLayout {
-                        padding-left: 10px;
-                        spacing: 12px;
-                        height: Theme.control-height;
-                        Text {
-                            horizontal-stretch: 1;
-                            text: @tr("Эти карточки создал ИИ. В сетке и на доске их не видно, пока вы их не примете.");
-                            vertical-alignment: center;
-                            overflow: elide;
-                            font-size: Theme.font-size-small;
-                            color: Theme.text-muted;
-                        }
-                        if AppState.count-review > 0: Button {
-                            kind: 2;
-                            text: @tr("Удалить все");
-                            clicked => { AppState.delete-all(); }
-                        }
-                        if AppState.count-review > 0: Button {
-                            kind: 1;
-                            text: @tr("Принять все ({})", AppState.count-review);
-                            clicked => { AppState.accept-all(); }
+                        notes := NotesView {
+                            vertical-stretch: 1;
                         }
                     }
 
-                    notes := NotesView {
-                        vertical-stretch: 1;
-                    }
+                    // The open note takes the place of the cards.
+                    if AppState.dialog-open: NoteScreen { }
                 }
             }
         }
@@ -342,11 +317,6 @@ export component AppWindow inherits Window {
     if AppState.selection-count > 0: SelectionBar {
         x: (root.width - self.width) / 2 + sidebar.width / 2;
         y: root.height - self.height - 24px;
-    }
-
-    if AppState.dialog-open: NoteDialog {
-        width: root.width;
-        height: root.height;
     }
 
     if AppState.label-dialog-open: LabelDialog {

@@ -16,8 +16,8 @@ export struct BadgeData {
     x: length,
     y: length,
     width: length,
-    // Status index for the status pill, -1 for a label, -2 for "От ИИ".
-    status: int,
+    // The AI mark ("ИИ · вставка ответа") rather than a label.
+    ai: bool,
     // Label color index (labels only).
     color: int,
 }
@@ -36,20 +36,27 @@ export struct CardData {
     height: length,
     color: int,
     pinned: bool,
+    // The top row: "RK-41" and "14:32" (grid), the AI mark (board and
+    // review), the project (review: "в проект: …").
+    number: string,
+    time: string,
+    meta-mark: string,
+    project: string,
+    status-text: string,
     title-y: length,
     title-lines: [string],
     title-placeholder: bool,
     title-text: string,
     body-lines: [PreviewLineData],
+    // Checklist progress "1/4"; total 0 hides the row.
+    progress-done: int,
+    progress-total: int,
+    progress-y: length,
     badges: [BadgeData],
     badges-y: length,
     solution-lines: [string],
     solution-y: length,
     solution-height: length,
-    footer: string,
-    footer-y: length,
-    // The footer is the date at the right end of the labels row.
-    footer-right: bool,
     buttons-y: length,
 }
 
@@ -109,6 +116,16 @@ export struct PasteItem {
     labels: [DialogLabel],
 }
 
+// A row of the list beside the open note.
+export struct NoteListItem {
+    id: string,
+    title: string,
+    untitled: bool,
+    status: int,
+    // "RK-41 · 14:32 · Платформер"
+    meta: string,
+}
+
 export struct ChecklistItem {
     text: string,
     checked: bool,
@@ -132,6 +149,18 @@ export global AppState {
     // Active filters: status index or -1; label name or "".
     in property <int> filter-status: -1;
     in property <string> filter-label;
+
+    // The header above the cards: "ПРОЕКТ · RK", the title (scope-title)
+    // and "235 заметок · 41 новая · …".
+    in property <string> screen-caption;
+    in property <string> screen-summary;
+    // "Claude Code подготовил 3 карточки…" above the grid; "" hides it.
+    in property <string> review-strip;
+    // "На проверку": "3 карточки · 2 от Claude Code · 1 из вставки", and
+    // the Claude Code card: when its last card came, and whether today.
+    in property <string> review-summary;
+    in property <string> mcp-last-call;
+    in property <bool> mcp-active;
 
     callback select-scope(int, string);
     callback toggle-status-filter(int);
@@ -192,6 +221,8 @@ export global AppState {
     in-out property <length> drag-dy;
     // A card dropped into a column, or moved there with the arrow keys.
     callback board-drop(string, int);
+    // "+" in a board column: a new note with that status, opened at once.
+    callback board-add(int);
 
     // ---- selection ----
     in property <int> selection-count;
@@ -201,6 +232,8 @@ export global AppState {
     callback delete-selected();
 
     // ---- review ----
+    // "в проект" on a review card: note id, project id ("" for none).
+    callback review-set-project(string, string);
     callback accept-note(string);
     callback delete-note(string);
     callback accept-all();
@@ -240,8 +273,18 @@ export global AppState {
     callback paste-submit();
     callback paste-cancel();
 
-    // ---- note dialog ----
+    // ---- the note screen (the open note replaces the cards) ----
     in property <bool> dialog-open;
+    // The notes of the current view beside the editor, and the open one's
+    // place among them.
+    in property <[NoteListItem]> note-list;
+    in property <int> note-list-index;
+    in property <string> dialog-number;
+    in property <string> dialog-source;
+    in property <string> dialog-created;
+    in property <string> dialog-updated;
+    callback dialog-set-status(int);
+    callback dialog-copy-ai();
     in property <string> dialog-id;
     in-out property <string> dialog-title;
     in-out property <string> dialog-body;
@@ -257,7 +300,6 @@ export global AppState {
     in property <[ChecklistItem]> dialog-checklist;
     in property <bool> dialog-show-solution;
     in-out property <string> dialog-solution;
-    in property <string> dialog-footer;
     callback dialog-title-edited(string);
     callback dialog-body-edited(string);
     callback dialog-solution-edited(string);
@@ -296,6 +338,9 @@ export global AppState {
     callback project-dialog-save();
     callback project-dialog-remove();
     callback project-dialog-cancel();
+    // "Поделиться" for the edited project (the user's own, with a sheet).
+    in property <bool> project-dialog-can-share;
+    callback project-dialog-share();
 
     // ---- Google Sheet sync ----
     // 0 only on this computer, 1 synced, 2 saving, 3 offline, 4 error.

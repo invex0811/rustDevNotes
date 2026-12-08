@@ -198,19 +198,6 @@ export component Sidebar inherits Rectangle {
                 }
 
                 SectionHead {
-                    text: @tr("СТАТУС");
-                    collapsed: root.collapsed;
-                }
-                for status[i] in [@tr("Новое"), @tr("В разработке"), @tr("Готово")]: NavItem {
-                    compact: root.collapsed;
-                    text: status;
-                    count: AppState.status-counts[i];
-                    marker-color: Theme.status-color(i);
-                    selected: AppState.filter-status == i;
-                    clicked => { AppState.toggle-status-filter(i); }
-                }
-
-                SectionHead {
                     text: @tr("МЕТКИ");
                     collapsed: root.collapsed;
                     add-label: @tr("Своя метка");

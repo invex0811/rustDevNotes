@@ -1,0 +1,662 @@
+import { ListView, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { AppState, NoteListItem } from "state.slint";
+import { Button, CheckBox, ColorSwatch, EditKeys, FocusRing, Icon, IconButton, KeyActivate, SectionTitle, StatusIcon, StatusPill, TextField } from "components.slint";
+
+// A menu under a button: a column of rows on the card surface.
+component Menu inherits Rectangle {
+    background: Theme.card-bg;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: Theme.popup-border;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: Theme.shadow-soft;
+    VerticalLayout {
+        padding: 4px;
+        @children
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    in property <color> dot: transparent;
+    in property <int> status: -1;
+    callback clicked;
+
+    height: 30px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.selected-bg : transparent;
+    accessible-role: list-item;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        if root.status >= 0: VerticalLayout {
+            alignment: center;
+            StatusIcon { status: root.status; }
+        }
+        if root.dot != transparent: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.dot;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: Theme.font-size-small;
+            color: root.checked ? Theme.text : Theme.text-secondary;
+        }
+        if root.checked: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.check;
+                width: 14px;
+                height: 14px;
+                tint: Theme.accent;
+            }
+        }
+    }
+}
+
+// A label of the open note with × to take it off.
+component RemovableLabel inherits Rectangle {
+    in property <string> text;
+    in property <int> tone;
+    callback remove;
+
+    height: 26px;
+    width: row.preferred-width;
+    border-radius: Theme.radius-label;
+    background: Theme.tag-color(root.tone).with-alpha(Theme.badge-bg-alpha);
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    row := HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 3px;
+        spacing: 2px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: Theme.font-size-mono;
+            font-weight: 500;
+            color: Theme.tag-color(root.tone);
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 4px;
+                background: x-touch.has-hover ? Theme.tag-color(root.tone).with-alpha(0.2) : transparent;
+                accessible-role: button;
+                accessible-label: @tr("Снять метку «{}»", root.text);
+                accessible-action-default => { root.remove(); }
+                x-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.remove(); }
+                }
+                Icon {
+                    source: Icons.x;
+                    width: 12px;
+                    height: 12px;
+                    tint: Theme.tag-color(root.tone);
+                }
+            }
+        }
+    }
+}
+
+// One cell of the facts grid: "ПРОЕКТ" over "Rogue Keep".
+component Fact inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    in property <bool> menu;
+    callback clicked;
+
+    height: 52px;
+    border-radius: Theme.radius-control;
+    background: root.menu && touch.has-hover ? Theme.hover-bg : transparent;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.caption + ": " + root.value;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        enabled: root.menu;
+        mouse-cursor: root.menu ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        spacing: 4px;
+        SectionTitle {
+            text: root.caption;
+            accessible-role: none;
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            Text {
+                text: root.value;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.font-size-small;
+                color: Theme.text;
+                accessible-role: none;
+            }
+            if root.menu: VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.chevron-down;
+                    width: 13px;
+                    height: 13px;
+                    tint: Theme.text-muted;
+                }
+            }
+        }
+    }
+}
+
+// The open note: the notes around it on the left, the editor on the right.
+// Esc goes back to the cards. Every change is saved by the Rust side.
+export component NoteScreen inherits Rectangle {
+    public function focus-title() {
+        title-field.focus-input();
+    }
+
+    property <length> row-height: 56px;
+
+    // Keeps the open note's row in sight.
+    function reveal() {
+        let top = AppState.note-list-index * root.row-height;
+        if (top < -list.content-y || top + root.row-height > -list.content-y + list.visible-height) {
+            list.content-y = -max(0px, top - list.visible-height / 2);
+        }
+    }
+    property <int> open-index: AppState.note-list-index;
+    changed open-index => { root.reveal(); }
+    init => { root.reveal(); }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                AppState.dialog-close();
+                return accept;
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            // ---- the list ----
+            Rectangle {
+                width: Theme.note-list-width;
+                border-width: 0;
+
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.divider;
+                }
+
+                VerticalLayout {
+                    padding-right: 1px;
+                    HorizontalLayout {
+                        height: 48px;
+                        padding-left: 12px;
+                        padding-right: 16px;
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                kind: 4;
+                                height: 32px;
+                                icon: Icons.arrow-left;
+                                text: @tr("Назад");
+                                shortcut: "Esc";
+                                clicked => { AppState.dialog-close(); }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: AppState.note-list.length;
+                            vertical-alignment: center;
+                            font-family: Theme.font-mono;
+                            font-size: Theme.font-size-caption;
+                            color: Theme.text-muted;
+                        }
+                    }
+
+                    list := ListView {
+                        vertical-stretch: 1;
+                        for item[i] in AppState.note-list: row := Rectangle {
+                            height: root.row-height;
+                            property <bool> current: item.id == AppState.dialog-id;
+                            background: self.current ? Theme.selected-bg : row-touch.has-hover ? Theme.hover-bg : transparent;
+                            accessible-role: list-item;
+                            accessible-label: item.title;
+                            accessible-description: item.meta;
+                            accessible-item-selected: self.current;
+                            accessible-action-default => { AppState.open-note(item.id); }
+
+                            row-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { AppState.open-note(item.id); }
+                            }
+
+                            if row.current: Rectangle {
+                                x: 0;
+                                width: 2px;
+                                background: Theme.accent;
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 18px;
+                                padding-right: 16px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    padding-top: 13px;
+                                    StatusIcon {
+                                        status: item.status;
+                                        size: 11px;
+                                    }
+                                    Rectangle { }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Text {
+                                        text: item.title;
+                                        overflow: elide;
+                                        font-size: Theme.font-size-small;
+                                        font-weight: 500;
+                                        color: item.untitled ? Theme.text-muted : Theme.text;
+                                    }
+                                    Text {
+                                        text: item.meta;
+                                        overflow: elide;
+                                        font-family: Theme.font-mono;
+                                        font-size: Theme.font-size-caption;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                y: parent.height - 1px;
+                                height: 1px;
+                                x: 18px;
+                                width: parent.width - 18px;
+                                background: Theme.divider;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- the editor ----
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding-left: Theme.space-xxl;
+                padding-right: Theme.space-xxl;
+                padding-top: Theme.space-l;
+                padding-bottom: Theme.space-l;
+                spacing: 14px;
+
+                // Status, labels, "+ метка" | "Скопировать для ИИ", "В архив"
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 8px;
+
+                    status-pill := StatusPill {
+                        status: AppState.dialog-status;
+                        text: AppState.dialog-status-text;
+                        hint: @tr("Выбрать статус");
+                        menu: true;
+                        clicked => { status-menu.show(); }
+                    }
+
+                    // Labels that do not fit are cut off.
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        HorizontalLayout {
+                            x: 0;
+                            y: 2px;
+                            height: 26px;
+                            spacing: 6px;
+                            alignment: start;
+                            for label in AppState.dialog-note-labels: RemovableLabel {
+                                text: label.name;
+                                tone: label.color;
+                                remove => { AppState.dialog-toggle-label(label.name); }
+                            }
+                            add-label := Rectangle {
+                                width: add-row.preferred-width + 20px;
+                                border-radius: Theme.radius-label;
+                                border-width: 1px;
+                                border-color: add-touch.has-hover ? Theme.text-muted : Theme.divider-strong;
+                                accessible-role: button;
+                                accessible-label: @tr("Добавить метку");
+                                accessible-action-default => { labels-menu.show(); }
+                                add-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { labels-menu.show(); }
+                                }
+                                add-focus := KeyActivate {
+                                    activate => { labels-menu.show(); }
+                                }
+                                if add-focus.has-focus: FocusRing {
+                                    border-radius: parent.border-radius;
+                                }
+                                add-row := HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Icon {
+                                            source: Icons.plus;
+                                            width: 13px;
+                                            height: 13px;
+                                        }
+                                    }
+                                    Text {
+                                        text: @tr("метка");
+                                        vertical-alignment: center;
+                                        font-size: Theme.font-size-mono;
+                                        color: Theme.text-secondary;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Button {
+                        height: 30px;
+                        icon: Icons.copy;
+                        text: @tr("Скопировать для ИИ");
+                        clicked => { AppState.dialog-copy-ai(); }
+                    }
+                    Button {
+                        height: 30px;
+                        icon: Icons.archive;
+                        text: AppState.dialog-archived ? @tr("Вернуть") : @tr("В архив");
+                        clicked => { AppState.dialog-toggle-archive(); }
+                    }
+                    IconButton {
+                        width: 30px;
+                        height: 30px;
+                        icon: Icons.pin;
+                        label: AppState.dialog-pinned ? @tr("Открепить") : @tr("Закрепить");
+                        tint: AppState.dialog-pinned ? Theme.accent : Theme.text-secondary;
+                        clicked => { AppState.dialog-toggle-pin(); }
+                    }
+                    IconButton {
+                        width: 30px;
+                        height: 30px;
+                        icon: Icons.trash;
+                        label: @tr("Удалить заметку");
+                        clicked => { AppState.dialog-delete(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    height: 18px;
+                    spacing: 8px;
+                    Text {
+                        text: AppState.dialog-number;
+                        vertical-alignment: center;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.font-size-mono;
+                        color: Theme.text-muted;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                title-field := TextField {
+                    bordered: false;
+                    height: 40px;
+                    font-size: Theme.font-size-editor-title;
+                    font-weight: 600;
+                    placeholder: @tr("Заголовок");
+                    label: @tr("Заголовок");
+                    text <=> AppState.dialog-title;
+                    edited(text) => { AppState.dialog-title-edited(text); }
+                }
+
+                TextEdit {
+                    min-height: 120px;
+                    vertical-stretch: 1;
+                    wrap: word-wrap;
+                    font-size: 15px;
+                    placeholder-text: @tr("Текст заметки. Строка, начинающаяся с [ ], станет пунктом чек-листа.");
+                    text <=> AppState.dialog-body;
+                    edited(text) => { AppState.dialog-body-edited(text); }
+                    key-pressed(event) => {
+                        let action = EditKeys.action(event);
+                        if (action == 1) { self.select-all(); return accept; }
+                        if (action == 2) { self.copy(); return accept; }
+                        if (action == 3) { self.paste(); return accept; }
+                        if (action == 4) { self.cut(); return accept; }
+                        if (action == 5) { self.undo(); return accept; }
+                        if (action == 6) { self.redo(); return accept; }
+                        reject
+                    }
+                }
+
+                if AppState.dialog-checklist.length > 0: Rectangle {
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.divider;
+                    accessible-role: groupbox;
+                    accessible-label: @tr("Чек-лист");
+                    VerticalLayout {
+                        padding: 12px;
+                        padding-top: 10px;
+                        spacing: 2px;
+                        SectionTitle {
+                            text: @tr("ЧЕК-ЛИСТ");
+                        }
+                        for item in AppState.dialog-checklist: HorizontalLayout {
+                            height: 28px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                CheckBox {
+                                    checked: item.checked;
+                                    label: item.text;
+                                    toggled => { AppState.dialog-toggle-check(item.line); }
+                                }
+                            }
+                            Text {
+                                text: item.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                font-size: Theme.font-size-body;
+                                color: item.checked ? Theme.text-muted : Theme.text;
+                            }
+                        }
+                    }
+                }
+
+                // "Как починил": for a finished bug, or once it has text.
+                if AppState.dialog-show-solution: Rectangle {
+                    border-radius: Theme.radius-card;
+                    border-width: 1px;
+                    border-color: Theme.tag-green.with-alpha(0.25);
+                    background: Theme.tag-green.with-alpha(Theme.solution-bg-alpha);
+                    accessible-role: groupbox;
+                    accessible-label: @tr("Как починил");
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: @tr("КАК ПОЧИНИЛ");
+                                font-family: Theme.font-mono;
+                                font-size: Theme.font-size-caption;
+                                letter-spacing: Theme.caption-letter-spacing;
+                                color: Theme.tag-green;
+                            }
+                            HorizontalLayout {
+                                spacing: 5px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        source: Icons.search;
+                                        width: 12px;
+                                        height: 12px;
+                                        tint: Theme.text-muted;
+                                    }
+                                }
+                                Text {
+                                    text: @tr("Попадает в поиск");
+                                    font-family: Theme.font-mono;
+                                    font-size: Theme.font-size-caption;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                        }
+                        TextEdit {
+                            min-height: 64px;
+                            preferred-height: 84px;
+                            wrap: word-wrap;
+                            font-size: 14px;
+                            placeholder-text: @tr("Что было причиной и как исправили");
+                            text <=> AppState.dialog-solution;
+                            edited(text) => { AppState.dialog-solution-edited(text); }
+                            key-pressed(event) => {
+                                let action = EditKeys.action(event);
+                                if (action == 1) { self.select-all(); return accept; }
+                                if (action == 2) { self.copy(); return accept; }
+                                if (action == 3) { self.paste(); return accept; }
+                                if (action == 4) { self.cut(); return accept; }
+                                if (action == 5) { self.undo(); return accept; }
+                                if (action == 6) { self.redo(); return accept; }
+                                reject
+                            }
+                        }
+                    }
+                }
+
+                // Project, source, created, changed; the card color.
+                Rectangle {
+                    border-radius: Theme.radius-card;
+                    border-width: 1px;
+                    border-color: Theme.divider;
+                    VerticalLayout {
+                        padding: 6px;
+                        HorizontalLayout {
+                            project-fact := Fact {
+                                horizontal-stretch: 1;
+                                caption: @tr("ПРОЕКТ");
+                                value: AppState.dialog-project-names[AppState.dialog-project-index];
+                                menu: true;
+                                clicked => { project-menu.show(); }
+                            }
+                            Fact {
+                                horizontal-stretch: 1;
+                                caption: @tr("ИСТОЧНИК");
+                                value: AppState.dialog-source;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                padding-left: 10px;
+                                alignment: center;
+                                spacing: 6px;
+                                SectionTitle {
+                                    text: @tr("ЦВЕТ");
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    for color[i] in [@tr("Без цвета"), @tr("Красный"), @tr("Фиолетовый"), @tr("Зелёный"), @tr("Жёлтый")]: ColorSwatch {
+                                        size: 18px;
+                                        fill: Theme.note-color(i);
+                                        selected: AppState.dialog-color == i;
+                                        label: color;
+                                        clicked => { AppState.dialog-set-color(i); }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            Fact {
+                                horizontal-stretch: 1;
+                                caption: @tr("СОЗДАНО");
+                                value: AppState.dialog-created;
+                            }
+                            Fact {
+                                horizontal-stretch: 1;
+                                caption: @tr("ИЗМЕНЕНО");
+                                value: AppState.dialog-updated;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    status-menu := PopupWindow {
+        x: Theme.note-list-width + Theme.space-xxl;
+        y: Theme.space-l + 34px;
+        width: 200px;
+        Menu {
+            for name[i] in [@tr("Новое"), @tr("В разработке"), @tr("Готово")]: MenuRow {
+                text: name;
+                status: i;
+                checked: AppState.dialog-status == i;
+                clicked => { AppState.dialog-set-status(i); }
+            }
+        }
+    }
+
+    labels-menu := PopupWindow {
+        x: Theme.note-list-width + Theme.space-xxl + 120px;
+        y: Theme.space-l + 34px;
+        width: 220px;
+        close-policy: close-on-click-outside;
+        Menu {
+            for label in AppState.dialog-all-labels: MenuRow {
+                text: label.name;
+                dot: Theme.tag-color(label.color);
+                checked: label.active;
+                clicked => { AppState.dialog-toggle-label(label.name); }
+            }
+        }
+    }
+
+    project-menu := PopupWindow {
+        x: Theme.note-list-width + Theme.space-xxl;
+        y: root.height - Theme.space-l - 120px - min(240px, AppState.dialog-project-names.length * 30px + 8px);
+        width: 240px;
+        Menu {
+            for name[i] in AppState.dialog-project-names: MenuRow {
+                text: name;
+                checked: AppState.dialog-project-index == i;
+                clicked => { AppState.dialog-set-project(i); }
+            }
+        }
+    }
+}

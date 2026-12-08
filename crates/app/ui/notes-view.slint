@@ -1,60 +1,116 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
 import { AppState, BoardColumnData } from "state.slint";
-import { Button, Chip, LabelBadge, TextField } from "components.slint";
+import { Button, Chip, EditKeys, FocusRing, Icon, IconButton, Kbd, KeyActivate, LabelBadge, SectionTitle, StatusIcon, TextField } from "components.slint";
 import { NoteCard } from "card.slint";
 
-// "Новая заметка" panel: input, "В проект" choices and the smart hint.
-export component QuickInputPanel inherits Rectangle {
+// "ПРОЕКТ · RK", the title and "235 заметок · …" above the cards.
+component ScreenHeader inherits Rectangle {
+    height: 84px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: AppState.scope-title + ". " + AppState.screen-summary;
+
+    VerticalLayout {
+        spacing: 6px;
+        SectionTitle {
+            height: 16px;
+            text: AppState.screen-caption;
+            accessible-role: none;
+        }
+        Text {
+            height: 36px;
+            text: AppState.scope-title;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: Theme.font-size-title;
+            font-weight: Theme.font-weight-title;
+            letter-spacing: Theme.title-letter-spacing;
+            color: Theme.text;
+            accessible-role: none;
+        }
+        Text {
+            height: 18px;
+            text: AppState.view-mode == 2 ? AppState.review-summary : AppState.screen-summary;
+            vertical-alignment: center;
+            overflow: elide;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-mono;
+            color: Theme.text-muted;
+            accessible-role: none;
+        }
+    }
+}
+
+// The quick input: "баг: …" gets the label at once; Enter saves.
+export component QuickInput inherits Rectangle {
+    in property <bool> show-projects;
+
     public function focus-input() {
         input.focus-input();
     }
 
-    background: Theme.panel-bg;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: Theme.border;
     accessible-role: groupbox;
     accessible-label: @tr("Новая заметка");
 
     VerticalLayout {
-        padding: 22px;
-        spacing: 14px;
+        spacing: 8px;
 
-        HorizontalLayout {
-            spacing: 16px;
-            height: 52px;
+        Rectangle {
+            height: 48px;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: input.has-input-focus ? Theme.accent : Theme.card-border;
+            background: Theme.input-bg;
+            animate border-color { duration: Theme.hover-duration; }
 
-            input := TextField {
-                horizontal-stretch: 1;
-                placeholder: @tr("Новая заметка. Начните с «баг:», «идея:» или «фикс:»");
-                label: @tr("Новая заметка");
-                font-size: 16px;
-                text <=> AppState.quick-text;
-                edited(text) => { AppState.quick-edited(text); }
-                accepted => { AppState.quick-submit(); }
-            }
-
-            Button {
-                kind: 1;
-                height: 52px;
-                text: @tr("Добавить");
-                font-size: 15px;
-                clicked => {
-                    AppState.quick-submit();
-                    input.focus-input();
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 12px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: Icons.plus;
+                        width: 16px;
+                        height: 16px;
+                        tint: input.has-input-focus ? Theme.accent : Theme.text-muted;
+                    }
+                }
+                input := TextField {
+                    horizontal-stretch: 1;
+                    bordered: false;
+                    font-size: 15px;
+                    placeholder: @tr("Новая заметка. Начните с «баг:», «идея:» или «фикс:»");
+                    label: @tr("Новая заметка");
+                    text <=> AppState.quick-text;
+                    edited(text) => { AppState.quick-edited(text); }
+                    accepted => { AppState.quick-submit(); }
+                }
+                if AppState.quick-hint-label != "": VerticalLayout {
+                    alignment: center;
+                    LabelBadge {
+                        text: AppState.quick-hint-label;
+                        tone: AppState.quick-hint-label-color;
+                        accessible-label: @tr("Будет поставлена метка {}", AppState.quick-hint-label);
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Kbd { text: "Enter"; }
                 }
             }
         }
 
-        HorizontalLayout {
-            spacing: 10px;
-            height: 32px;
+        if root.show-projects: HorizontalLayout {
+            height: 28px;
+            spacing: 8px;
 
             Text {
                 text: @tr("В проект:");
                 vertical-alignment: center;
-                font-size: Theme.font-size-body;
+                font-family: Theme.font-mono;
+                font-size: Theme.font-size-mono;
                 color: Theme.text-muted;
             }
 
@@ -69,7 +125,7 @@ export component QuickInputPanel inherits Rectangle {
                     x: 0;
                     y: 0;
                     height: parent.height;
-                    spacing: 8px;
+                    spacing: 6px;
                     alignment: start;
                     for chip in AppState.quick-projects: Chip {
                         text: chip.name;
@@ -79,24 +135,208 @@ export component QuickInputPanel inherits Rectangle {
                 }
             }
         }
+    }
+}
 
-        HorizontalLayout {
-            height: 24px;
-            spacing: 8px;
-            alignment: start;
-            accessible-role: text;
-            accessible-label: AppState.quick-hint + (AppState.quick-hint-label != "" ? " " + AppState.quick-hint-label : "");
-            Text {
-                text: AppState.quick-hint;
-                vertical-alignment: center;
-                overflow: elide;
-                font-size: Theme.font-size-small;
-                color: Theme.text-muted;
-                accessible-role: none;
+// "Claude Code подготовил 3 карточки…" with "Открыть проверку".
+component ReviewStrip inherits Rectangle {
+    height: 52px;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.accent.with-alpha(0.55);
+    background: Theme.ai-bg;
+    accessible-role: groupbox;
+    accessible-label: AppState.review-strip;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 8px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.sparkles;
+                width: 16px;
+                height: 16px;
+                tint: Theme.accent;
             }
-            if AppState.quick-hint-label != "": LabelBadge {
-                text: AppState.quick-hint-label;
-                tone: AppState.quick-hint-label-color;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: AppState.review-strip;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: Theme.font-size-small;
+            color: Theme.text;
+            accessible-role: none;
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                kind: 1;
+                height: 34px;
+                text: @tr("Открыть проверку");
+                clicked => { AppState.select-scope(3, ""); }
+            }
+        }
+    }
+}
+
+// "Все 920 | Новое 272 | В работе 339 | Готово 309".
+component StatusSegments inherits Rectangle {
+    property <int> total: AppState.status-counts[0] + AppState.status-counts[1] + AppState.status-counts[2];
+
+    height: 32px;
+    width: row.preferred-width;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: Theme.divider;
+    background: Theme.panel-bg;
+    accessible-role: radio-group;
+    accessible-label: @tr("Статус");
+
+    row := HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for name[i] in [@tr("Все"), @tr("Новое"), @tr("В работе"), @tr("Готово")]: seg := Rectangle {
+            property <int> status: i - 1;
+            property <bool> selected: AppState.filter-status == self.status;
+            property <int> count: i == 0 ? root.total : AppState.status-counts[i - 1];
+            width: seg-row.preferred-width + 20px;
+            border-radius: 6px;
+            background: self.selected ? Theme.segment-selected-bg : seg-touch.has-hover ? Theme.hover-bg : transparent;
+            accessible-role: radio-button;
+            accessible-checked: self.selected;
+            accessible-label: name + ", " + self.count;
+            accessible-action-default => { AppState.toggle-status-filter(self.status); }
+
+            seg-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { AppState.toggle-status-filter(parent.status); }
+            }
+            seg-focus := KeyActivate {
+                activate => { AppState.toggle-status-filter(parent.status); }
+            }
+            if seg-focus.has-focus: FocusRing {
+                border-radius: parent.border-radius;
+            }
+
+            seg-row := HorizontalLayout {
+                alignment: center;
+                spacing: 7px;
+                if seg.status >= 0: VerticalLayout {
+                    alignment: center;
+                    StatusIcon {
+                        status: i - 1;
+                        size: 11px;
+                    }
+                }
+                Text {
+                    text: name;
+                    vertical-alignment: center;
+                    font-size: Theme.font-size-small;
+                    font-weight: 500;
+                    color: seg.selected ? Theme.text : Theme.text-secondary;
+                }
+                Text {
+                    text: seg.count;
+                    vertical-alignment: center;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.font-size-caption;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+    }
+}
+
+// A label as a filter button: its dot and name.
+component LabelFilter inherits Rectangle {
+    in property <string> text;
+    in property <int> tone;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 30px;
+    width: label-row.preferred-width + 22px;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: root.selected ? Theme.tag-color(root.tone).with-alpha(0.6) : Theme.divider;
+    background: root.selected ? Theme.tag-color(root.tone).with-alpha(Theme.badge-bg-alpha)
+        : touch.has-hover ? Theme.hover-bg : transparent;
+    accessible-role: checkbox;
+    accessible-checked: root.selected;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    focus := KeyActivate {
+        activate => { root.clicked(); }
+    }
+    if focus.has-focus: FocusRing {
+        border-radius: parent.border-radius;
+    }
+
+    label-row := HorizontalLayout {
+        alignment: center;
+        spacing: 7px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: Theme.tag-color(root.tone);
+            }
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: Theme.font-size-small;
+            color: root.selected ? Theme.tag-color(root.tone) : Theme.text-secondary;
+        }
+    }
+}
+
+// Status segments (grid only) and the label buttons.
+component FilterRow inherits Rectangle {
+    in property <bool> statuses;
+    height: 32px;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        if root.statuses: StatusSegments { }
+
+        if root.statuses: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 1px;
+                height: 18px;
+                background: Theme.divider-strong;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: @tr("Метки");
+            HorizontalLayout {
+                x: 0;
+                y: 1px;
+                height: 30px;
+                spacing: 6px;
+                alignment: start;
+                for label in AppState.labels: LabelFilter {
+                    text: label.name;
+                    tone: label.color;
+                    selected: AppState.filter-label == label.name;
+                    clicked => { AppState.toggle-label-filter(label.name); }
+                }
             }
         }
     }
@@ -111,57 +351,63 @@ component BoardColumn inherits Rectangle {
     property <bool> show-drop: root.data.count == 0 || (self.dragging && AppState.drag-from != root.index);
 
     height: root.show-drop ? root.data.height-with-drop : root.data.height;
-    background: Theme.sidebar-bg;
-    border-radius: Theme.radius-card;
+    background: Theme.panel-bg;
+    border-radius: Theme.radius-column;
     border-width: 1px;
-    border-color: root.target && AppState.drag-from != root.index ? Theme.accent : Theme.border;
+    border-color: root.target && AppState.drag-from != root.index ? Theme.accent : Theme.divider;
     accessible-role: list;
     accessible-label: root.data.title + ": " + root.data.count;
 
     HorizontalLayout {
         x: 0;
-        y: 12px;
+        y: 10px;
         width: parent.width;
-        height: 24px;
-        padding-left: 18px;
-        padding-right: 18px;
+        height: 28px;
+        padding-left: 16px;
+        padding-right: 8px;
         spacing: 10px;
         VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 8px;
-                height: 8px;
-                border-radius: 4px;
-                background: Theme.status-color(root.index);
+            StatusIcon {
+                status: root.index;
+                size: 12px;
             }
         }
         Text {
-            horizontal-stretch: 1;
             text: root.data.title;
             vertical-alignment: center;
-            font-size: Theme.font-size-nav;
+            font-size: Theme.font-size-small;
             font-weight: 600;
-            color: Theme.status-color(root.index);
+            color: Theme.text;
             accessible-role: none;
         }
         Text {
+            horizontal-stretch: 1;
             text: root.data.count;
             vertical-alignment: center;
             font-family: Theme.font-mono;
-            font-size: Theme.font-size-mono;
+            font-size: Theme.font-size-caption;
             color: Theme.text-muted;
             accessible-role: none;
+        }
+        IconButton {
+            width: 28px;
+            height: 28px;
+            icon: Icons.plus;
+            icon-size: 15px;
+            label: @tr("Новая заметка в колонке «{}»", root.data.title);
+            clicked => { AppState.board-add(root.index); }
         }
     }
 
     if root.show-drop: Rectangle {
-        x: 12px;
+        x: 10px;
         y: root.data.drop-y;
-        width: parent.width - 24px;
+        width: parent.width - 20px;
         height: 88px;
         border-radius: Theme.radius-card;
         // Slint has no dashed borders: a dashed frame from short segments.
-        property <color> line: root.target && AppState.drag-from != root.index ? Theme.accent : Theme.border;
+        property <color> line: root.target && AppState.drag-from != root.index ? Theme.accent : Theme.divider-strong;
         for i in floor((self.width - 8px) / 12px): Rectangle {
             x: 6px + i * 12px;
             y: 0;
@@ -194,14 +440,240 @@ component BoardColumn inherits Rectangle {
             text: @tr("Перетащите сюда");
             horizontal-alignment: center;
             vertical-alignment: center;
-            font-size: Theme.font-size-body;
+            font-size: Theme.font-size-small;
             color: root.target && AppState.drag-from != root.index ? Theme.text : Theme.text-muted;
         }
     }
 }
 
-// The scrolling notes area: quick input on top (grid only), then the cards:
-// the masonry grid, the board columns or the review cards.
+// "На проверку", right side: paste an AI answer, and Claude Code.
+component ReviewPanel inherits Rectangle {
+    accessible-role: groupbox;
+    accessible-label: @tr("Вставить ответ ИИ");
+
+    VerticalLayout {
+        spacing: 16px;
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.card-bg;
+            border-radius: Theme.radius-card;
+            border-width: 1px;
+            border-color: Theme.card-border;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Icons.clipboard-paste;
+                            width: 16px;
+                            height: 16px;
+                            tint: Theme.text-secondary;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: @tr("Вставить ответ ИИ");
+                        vertical-alignment: center;
+                        font-size: Theme.font-size-body;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Kbd { text: "Ctrl Shift V"; }
+                    }
+                }
+
+                Text {
+                    text: @tr("Попросите ИИ разобрать заметки по запросу ниже и вставьте его ответ с JSON сюда.");
+                    wrap: word-wrap;
+                    font-size: Theme.font-size-small;
+                    color: Theme.text-muted;
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 140px;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: answer.has-focus ? Theme.accent : Theme.border;
+                    background: Theme.code-bg;
+
+                    if AppState.paste-text == "": Text {
+                        x: 12px;
+                        y: 10px;
+                        width: parent.width - 24px;
+                        text: "{ \"notes\": [ { \"title\": \"…\", \"labels\": [\"Баг\"] } ] }";
+                        wrap: word-wrap;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.font-size-mono;
+                        color: Theme.text-muted;
+                        accessible-role: none;
+                    }
+
+                    answer := TextInput {
+                        x: 12px;
+                        y: 10px;
+                        width: parent.width - 24px;
+                        height: parent.height - 20px;
+                        single-line: false;
+                        wrap: word-wrap;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.font-size-mono;
+                        color: Theme.text;
+                        selection-background-color: Theme.match-bg;
+                        selection-foreground-color: Theme.text;
+                        text <=> AppState.paste-text;
+                        accessible-role: text-input;
+                        accessible-label: @tr("Ответ ИИ");
+                        edited => { AppState.paste-edited(self.text); }
+                        key-pressed(event) => {
+                            let action = EditKeys.action(event);
+                            if (action == 1) { self.select-all(); return accept; }
+                            if (action == 2) { self.copy(); return accept; }
+                            if (action == 3) { self.paste(); return accept; }
+                            if (action == 4) { self.cut(); return accept; }
+                            if (action == 5) { self.undo(); return accept; }
+                            if (action == 6) { self.redo(); return accept; }
+                            reject
+                        }
+                    }
+                }
+
+                if AppState.paste-error != "": Text {
+                    text: AppState.paste-error;
+                    wrap: word-wrap;
+                    font-size: Theme.font-size-small;
+                    color: Theme.danger;
+                }
+                if AppState.paste-error == "" && AppState.paste-title != "": Text {
+                    text: AppState.paste-title;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.font-size-mono;
+                    color: Theme.status-done;
+                }
+                for notice in AppState.paste-notices: Text {
+                    text: notice;
+                    wrap: word-wrap;
+                    font-size: Theme.font-size-small;
+                    color: Theme.text-muted;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        horizontal-stretch: 1;
+                        icon: Icons.copy;
+                        text: AppState.paste-instruction-copied ? @tr("Запрос скопирован") : @tr("Скопировать запрос для ИИ");
+                        clicked => { AppState.paste-copy-instruction(); }
+                    }
+                    Button {
+                        kind: 1;
+                        enabled: AppState.paste-count > 0;
+                        text: @tr("Разобрать");
+                        clicked => { AppState.paste-submit(); }
+                    }
+                }
+            }
+        }
+
+        // Claude Code over MCP: the command and when its last card came.
+        Rectangle {
+            background: Theme.card-bg;
+            border-radius: Theme.radius-card;
+            border-width: 1px;
+            border-color: Theme.card-border;
+            accessible-role: groupbox;
+            accessible-label: @tr("Claude Code (MCP)");
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Icons.terminal;
+                            width: 16px;
+                            height: 16px;
+                            tint: Theme.text-secondary;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: @tr("Claude Code (MCP)");
+                        vertical-alignment: center;
+                        font-size: Theme.font-size-body;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: AppState.mcp-active ? Theme.status-done : Theme.text-muted;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 34px;
+                    border-radius: Theme.radius-control;
+                    background: Theme.code-bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 2px;
+                        spacing: 6px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: AppState.mcp-command;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            font-family: Theme.font-mono;
+                            font-size: Theme.font-size-mono;
+                            color: Theme.text-secondary;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                width: 30px;
+                                height: 30px;
+                                icon: Icons.copy;
+                                icon-size: 14px;
+                                label: @tr("Скопировать команду");
+                                clicked => { AppState.copy-mcp-command(); }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: AppState.mcp-last-call;
+                    overflow: elide;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.font-size-caption;
+                    color: AppState.mcp-active ? Theme.status-done : Theme.text-muted;
+                }
+            }
+        }
+    }
+}
+
+// The notes area: the screen header, quick input, review strip and filters
+// on top, then the cards: the masonry grid, the board columns or the review
+// cards with the paste panel beside them.
 export component NotesView inherits Rectangle {
     public function focus-quick-input() {
         if (root.show-quick) {
@@ -209,11 +681,22 @@ export component NotesView inherits Rectangle {
         }
     }
 
+    property <bool> review: AppState.view-mode == 2;
     property <bool> show-quick: AppState.view-mode == 0;
-    property <length> quick-height: 180px;
+    property <bool> show-strip: AppState.review-strip != "" && !root.review;
+    property <bool> quick-projects: AppState.scope-kind != 4;
+    property <length> gap: 18px;
+    property <length> quick-height: root.quick-projects ? 84px : 48px;
+    // The block above the cards has a fixed height: the grid starts below it.
+    property <length> quick-y: 4px + 84px + root.gap;
+    property <length> strip-y: root.show-quick ? root.quick-y + root.quick-height + root.gap : root.quick-y;
+    property <length> filter-y: root.show-strip ? root.strip-y + 52px + root.gap : root.strip-y;
+    property <length> top-height: (root.review ? root.quick-y - root.gap : root.filter-y + 32px) - 4px;
+    property <length> panel-width: 360px;
+    property <length> panel-gap: 24px;
     // Room on the left for the selection box that sticks out of a card.
     property <length> grid-left: 10px;
-    property <length> grid-top: root.show-quick ? root.quick-height + 24px : 10px;
+    property <length> grid-top: root.top-height + 24px;
     property <length> grid-width: sv.visible-width - root.grid-left;
     property <int> scroll-token: AppState.scroll-token;
     changed scroll-token => {
@@ -226,20 +709,65 @@ export component NotesView inherits Rectangle {
     }
 
     sv := ScrollView {
-        width: 100%;
-        height: 100%;
+        x: 0;
+        y: 0;
+        width: root.review ? root.width - root.panel-width - root.panel-gap : root.width;
+        height: root.height;
         content-width: self.visible-width;
         content-height: root.grid-top + max(AppState.grid-height, 160px) + 32px;
         changed visible-width => { root.report(); }
         changed visible-height => { root.report(); }
         changed content-y => { root.report(); }
 
-        quick := QuickInputPanel {
-            visible: root.show-quick;
+        // Placed one under another by hand: a hidden part leaves no gap.
+        HorizontalLayout {
+                x: root.grid-left;
+                y: 4px;
+                width: root.grid-width;
+                height: 84px;
+                spacing: 8px;
+                ScreenHeader {
+                    horizontal-stretch: 1;
+                }
+                if root.review && AppState.count-review > 0: VerticalLayout {
+                    alignment: end;
+                    padding-bottom: 2px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            kind: 2;
+                            text: @tr("Отклонить все");
+                            clicked => { AppState.delete-all(); }
+                        }
+                        Button {
+                            kind: 1;
+                            text: @tr("Принять все · {}", AppState.count-review);
+                            clicked => { AppState.accept-all(); }
+                        }
+                    }
+                }
+        }
+
+        quick := QuickInput {
             x: root.grid-left;
-            y: 0;
+            y: root.quick-y;
             width: root.grid-width;
             height: root.quick-height;
+            visible: root.show-quick;
+            show-projects: root.quick-projects;
+        }
+
+        if root.show-strip: ReviewStrip {
+            x: root.grid-left;
+            y: root.strip-y;
+            width: root.grid-width;
+        }
+
+        if !root.review: FilterRow {
+            x: root.grid-left;
+            y: root.filter-y;
+            width: root.grid-width;
+            statuses: AppState.view-mode == 0;
         }
 
         if AppState.view-mode == 1: Rectangle {
@@ -277,6 +805,7 @@ export component NotesView inherits Rectangle {
             x: 0;
             y: root.grid-top + 56px;
             width: sv.visible-width;
+            height: self.preferred-height;
             spacing: 8px;
             Text {
                 text: AppState.empty-title;
@@ -292,5 +821,12 @@ export component NotesView inherits Rectangle {
                 color: Theme.text-muted;
             }
         }
+    }
+
+    if root.review: ReviewPanel {
+        x: root.width - root.panel-width;
+        y: 4px;
+        width: root.panel-width;
+        height: root.height - 4px - 24px;
     }
 }

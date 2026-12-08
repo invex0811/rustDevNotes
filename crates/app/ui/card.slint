@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState, CardData } from "state.slint";
-import { Button, CheckBox, Icon } from "components.slint";
+import { AiMark, Button, CheckBox, Icon, StatusIcon } from "components.slint";
 
 // The selection box in the top left corner: shown on hover, while notes are
 // selected, and on a selected card.
@@ -39,6 +39,117 @@ component SelectBox inherits Rectangle {
     }
 }
 
+// The status at the top left of a grid card: its icon; a click moves the
+// note to the next status.
+component StatusButton inherits Rectangle {
+    in property <int> status;
+    in property <string> text;
+    in property <string> hint;
+    callback clicked;
+
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background: touch.has-hover ? Theme.segment-selected-bg : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.hint;
+    accessible-action-default => { root.clicked(); }
+
+    StatusIcon {
+        status: root.status;
+        size: 14px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// "в проект: Платформер ▾" on a review card, with the list of projects.
+component ProjectPicker inherits Rectangle {
+    in property <string> card-id;
+    in property <string> project;
+
+    width: min(row.preferred-width, 200px);
+    height: 20px;
+    border-radius: Theme.radius-label;
+    background: touch.has-hover ? Theme.hover-bg : transparent;
+    accessible-role: button;
+    accessible-label: @tr("В проект: {}", root.project);
+    accessible-action-default => { menu.show(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { menu.show(); }
+    }
+
+    row := HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 2px;
+        spacing: 4px;
+        Text {
+            text: @tr("в проект:");
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-caption;
+            color: Theme.text-muted;
+        }
+        Text {
+            text: root.project;
+            vertical-alignment: center;
+            overflow: elide;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-caption;
+            color: Theme.text-secondary;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.chevron-down;
+                width: 12px;
+                height: 12px;
+                tint: Theme.text-muted;
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: root.width - 220px;
+        y: root.height + 4px;
+        width: 220px;
+        Rectangle {
+            background: Theme.card-bg;
+            border-radius: Theme.radius-control;
+            border-width: 1px;
+            border-color: Theme.popup-border;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: Theme.shadow-soft;
+            VerticalLayout {
+                padding: 4px;
+                for project in AppState.quick-projects: Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: item-touch.has-hover ? Theme.selected-bg : transparent;
+                    item-touch := TouchArea {
+                        clicked => { AppState.review-set-project(root.card-id, project.id); }
+                    }
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: project.name;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        font-size: Theme.font-size-small;
+                        color: project.name == root.project ? Theme.text : Theme.text-secondary;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // One note card. Every line, badge and checkbox sits where the Rust layout
 // put it (see src/grid.rs), so the card height is known before drawing.
 // `data.style`: 0 grid, 1 board (can be dragged to another column), 2 review.
@@ -52,6 +163,7 @@ export component NoteCard inherits Rectangle {
     callback toggle-check(int);
 
     property <length> pad: 16px;
+    property <bool> grid: root.data.style == 0;
     property <bool> board: root.data.style == 1;
     property <bool> review: root.data.style == 2;
     property <bool> dragging: root.board && AppState.drag-id == root.data.id;
@@ -66,13 +178,13 @@ export component NoteCard inherits Rectangle {
     // Keyboard focus: a light border, brighter than hover.
     border-color: root.data.selected ? Theme.accent
         : focus.has-focus ? Theme.text
-        : touch.has-hover || root.dragging ? Theme.text-muted.with-alpha(0.5) : Theme.border;
+        : touch.has-hover || root.dragging ? Theme.popup-border : Theme.card-border;
     animate border-color { duration: Theme.hover-duration; }
     drop-shadow-blur: root.dragging ? 24px : 0;
     drop-shadow-offset-y: root.dragging ? 8px : 0;
     drop-shadow-color: Theme.shadow;
     accessible-role: button;
-    accessible-label: root.data.title-text;
+    accessible-label: root.data.number + " " + root.data.title-text;
     accessible-description: root.review ? "" : root.board ? @tr("Ctrl+Enter выбирает карточку. Стрелки влево и вправо переносят её в другую колонку") : @tr("Ctrl+Enter выбирает карточку");
     accessible-action-default => { root.open(); }
 
@@ -170,25 +282,100 @@ export component NoteCard inherits Rectangle {
         }
     }
 
+    // ---- top row ----
+    // Grid: status, number; pin and time on the right.
+    if root.grid: StatusButton {
+        x: root.pad - 3px;
+        y: root.pad;
+        status: root.data.status;
+        text: root.data.status-text;
+        hint: root.status-hint;
+        clicked => { root.cycle-status(); }
+    }
+    if !root.review: Text {
+        x: root.grid ? root.pad + 24px : root.pad;
+        y: root.pad;
+        height: 20px;
+        text: root.data.number;
+        vertical-alignment: center;
+        font-family: Theme.font-mono;
+        font-size: Theme.font-size-mono;
+        color: Theme.text-muted;
+        accessible-role: none;
+    }
+    if root.grid: HorizontalLayout {
+        x: root.width - root.pad - self.width;
+        y: root.pad;
+        width: self.preferred-width;
+        height: 20px;
+        spacing: 6px;
+        if root.data.pinned: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.pin;
+                width: 13px;
+                height: 13px;
+                tint: Theme.accent;
+                accessible-role: text;
+                accessible-label: @tr("Закреплено");
+            }
+        }
+        Text {
+            text: root.data.time;
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-mono;
+            color: Theme.text-muted;
+        }
+    }
+    // Board: the AI mark after the number.
+    if root.board && root.data.meta-mark != "": AiMark {
+        x: root.pad + number-width.preferred-width + 8px;
+        y: root.pad;
+        text: @tr("ИИ");
+        accessible-label: root.data.meta-mark;
+    }
+    number-width := Text {
+        visible: false;
+        text: root.data.number;
+        font-family: Theme.font-mono;
+        font-size: Theme.font-size-mono;
+        accessible-role: none;
+    }
+    if root.board && root.data.pinned: Icon {
+        x: root.width - root.pad - 13px;
+        y: root.pad + 3px;
+        width: 13px;
+        height: 13px;
+        source: Icons.pin;
+        tint: Theme.accent;
+    }
+    // Review: where the card came from, and the project it will go to.
+    if root.review: AiMark {
+        x: root.pad;
+        y: root.pad;
+        text: root.data.meta-mark;
+    }
+    if root.review: ProjectPicker {
+        x: root.width - root.pad - self.width;
+        y: root.pad;
+        card-id: root.data.id;
+        project: root.data.project;
+    }
+
+    // ---- title and text ----
     for line[i] in root.data.title-lines: Text {
         x: root.pad;
         y: root.data.title-y + i * 20px;
-        width: root.width - 2 * root.pad - (root.data.pinned ? 24px : 0);
+        width: root.width - 2 * root.pad;
         height: 20px;
         text: line;
         vertical-alignment: center;
         overflow: elide;
-        font-size: 15px;
-        font-weight: 600;
+        font-size: Theme.font-size-card-title;
+        font-weight: Theme.font-weight-card-title;
         color: root.data.title-placeholder ? Theme.text-muted : Theme.text;
         accessible-role: none;
-    }
-
-    if root.data.pinned: Icon {
-        x: root.width - root.pad - 16px;
-        y: root.data.title-y + 2px;
-        source: Icons.pin;
-        tint: Theme.accent;
     }
 
     for line in root.data.body-lines: Rectangle {
@@ -212,7 +399,7 @@ export component NoteCard inherits Rectangle {
             text: line.text;
             vertical-alignment: center;
             overflow: elide;
-            font-size: 14px;
+            font-size: Theme.font-size-body;
             color: line.item && line.checked ? Theme.text-muted : Theme.text-secondary;
             accessible-role: none;
         }
@@ -227,142 +414,154 @@ export component NoteCard inherits Rectangle {
         }
     }
 
-    // "Как починил: …"
-    if root.data.solution-lines.length > 0: Rectangle {
+    // Checklist progress: a bar and "1/4".
+    if root.data.progress-total > 0: Rectangle {
+        x: root.pad;
+        y: root.data.progress-y;
+        width: root.width - 2 * root.pad;
+        height: 14px;
+        accessible-role: AccessibleRole.text;
+        accessible-label: @tr("Чек-лист: {} из {}", root.data.progress-done, root.data.progress-total);
+        progress-text := Text {
+            x: parent.width - self.width;
+            width: self.preferred-width;
+            text: root.data.progress-done + "/" + root.data.progress-total;
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-caption;
+            color: Theme.text-muted;
+            accessible-role: none;
+        }
+        Rectangle {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            width: parent.width - progress-text.width - 10px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.divider-strong;
+            Rectangle {
+                x: 0;
+                width: root.data.progress-total > 0 ? parent.width * root.data.progress-done / root.data.progress-total : 0;
+                border-radius: 2px;
+                background: root.data.progress-done == root.data.progress-total ? Theme.status-done : Theme.accent;
+            }
+        }
+    }
+
+    // "Как починил": a green caption over the text (grid), "↳ …" (board).
+    if root.grid && root.data.solution-lines.length > 0: Rectangle {
         x: root.pad;
         y: root.data.solution-y;
         width: root.width - 2 * root.pad;
         height: root.data.solution-height;
         border-radius: Theme.radius-control;
-        background: Theme.label-fix.with-alpha(0.1);
-        accessible-role: text;
+        background: Theme.tag-green.with-alpha(Theme.solution-bg-alpha);
+        accessible-role: AccessibleRole.text;
         accessible-label: @tr("Как починил");
 
+        Text {
+            x: 10px;
+            y: 10px;
+            height: 16px;
+            text: @tr("КАК ПОЧИНИЛ");
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-caption;
+            letter-spacing: Theme.caption-letter-spacing;
+            color: Theme.tag-green;
+            accessible-role: none;
+        }
         for line[i] in root.data.solution-lines: Text {
-            x: 12px;
-            y: 8px + i * 20px;
-            width: parent.width - 24px;
-            height: 20px;
+            x: 10px;
+            y: 28px + i * 18px;
+            width: parent.width - 20px;
+            height: 18px;
             text: line;
             vertical-alignment: center;
             overflow: elide;
-            font-size: 14px;
+            font-size: Theme.font-size-small;
             color: Theme.text-secondary;
             accessible-role: none;
         }
     }
+    if root.board && root.data.solution-lines.length > 0: Rectangle {
+        x: root.pad;
+        y: root.data.solution-y;
+        width: root.width - 2 * root.pad;
+        height: root.data.solution-height;
+        accessible-role: AccessibleRole.text;
+        accessible-label: @tr("Как починил");
+        for line[i] in root.data.solution-lines: Text {
+            y: i * 18px;
+            width: parent.width;
+            height: 18px;
+            text: line;
+            vertical-alignment: center;
+            overflow: elide;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-mono;
+            color: Theme.text-muted;
+            accessible-role: none;
+        }
+    }
 
-    for badge in root.data.badges: badge-box := Rectangle {
+    // ---- labels and the AI mark ----
+    for badge in root.data.badges: Rectangle {
         x: root.pad + badge.x;
         y: root.data.badges-y + badge.y;
         width: badge.width;
-        height: 24px;
-        property <bool> is-status: badge.status >= 0;
-        property <bool> is-ai: badge.status == -2;
-        property <color> tone: self.is-status ? Theme.status-color(badge.status)
-            : self.is-ai ? Theme.accent : Theme.tag-color(badge.color);
-        border-radius: self.is-status ? 12px : 5px;
-        border-width: self.is-status || self.is-ai ? 1px : 0;
-        border-color: self.tone;
-        background: self.is-ai ? transparent
-            : self.tone.with-alpha(self.is-status && status-touch.has-hover ? 0.24 : Theme.badge-bg-alpha);
-        accessible-role: none;
+        height: 22px;
+        border-radius: Theme.radius-label;
+        background: badge.ai ? Theme.ai-bg : Theme.tag-color(badge.color).with-alpha(Theme.badge-bg-alpha);
+        accessible-role: AccessibleRole.text;
+        accessible-label: badge.text;
 
-        // Accessibility roles must be constant, so each kind gets its own node.
-        if badge-box.is-status: Rectangle {
-            accessible-role: button;
-            accessible-label: badge.text;
-            accessible-description: root.status-hint;
-            accessible-action-default => { root.cycle-status(); }
+        if badge.ai: Icon {
+            x: 7px;
+            width: 12px;
+            height: 12px;
+            source: Icons.sparkles;
+            tint: Theme.ai-text;
         }
-        if !badge-box.is-status: Rectangle {
-            accessible-role: text;
-            accessible-label: badge.text;
-        }
-
-        if badge-box.is-status: Rectangle {
-            x: 10px;
-            y: (parent.height - self.height) / 2;
-            width: 6px;
-            height: 6px;
-            border-radius: 3px;
-            background: badge-box.tone;
-        }
-
         Text {
-            x: badge-box.is-status ? 22px : 8px;
-            width: parent.width - self.x - (badge-box.is-status ? 10px : 8px);
+            x: badge.ai ? 24px : 8px;
+            width: parent.width - self.x - (badge.ai ? 7px : 8px);
             height: parent.height;
             text: badge.text;
             vertical-alignment: center;
             overflow: elide;
-            font-family: Theme.font-mono;
-            font-size: 12px;
-            color: badge-box.tone;
+            font-family: badge.ai ? Theme.font-mono : Theme.font-text;
+            font-size: badge.ai ? Theme.font-size-caption : Theme.font-size-mono;
+            font-weight: badge.ai ? 400 : 500;
+            color: badge.ai ? Theme.ai-text : Theme.tag-color(badge.color);
             accessible-role: none;
         }
-
-        status-touch := TouchArea {
-            enabled: badge-box.is-status;
-            mouse-cursor: badge-box.is-status ? MouseCursor.pointer : MouseCursor.default;
-            clicked => { root.cycle-status(); }
-        }
     }
 
-    // Footer; on the board the date sits at the right end of the labels row
-    // and gives way to "Открыть" on hover, as in the mockup.
-    Text {
-        x: root.pad;
-        y: root.data.footer-y;
-        width: root.width - 2 * root.pad;
-        height: 16px;
-        text: root.data.footer;
-        horizontal-alignment: root.data.footer-right ? right : left;
-        vertical-alignment: center;
-        overflow: elide;
-        font-family: Theme.font-mono;
-        font-size: 12px;
-        color: Theme.text-muted;
-        opacity: root.board && touch.has-hover && !root.dragging ? 0 : 1;
-        accessible-role: text;
-    }
-
-    if root.board && touch.has-hover && !root.dragging: Rectangle {
-        x: root.width - root.pad - self.width;
-        y: root.data.footer-y - 2px;
-        width: open-text.preferred-width;
-        height: 20px;
-        open-text := Text {
-            text: @tr("Открыть");
-            vertical-alignment: center;
-            font-size: 13px;
-            font-weight: 600;
-            color: Theme.accent;
-            accessible-role: none;
-        }
-        Rectangle {
-            y: parent.height - 2px;
-            height: 1px;
-            background: Theme.accent;
-        }
-    }
-
-    // "Принять" and "Удалить" on review cards.
+    // "Отклонить", "Изменить" and "Принять" on review cards.
     if root.review: HorizontalLayout {
         x: root.pad;
         y: root.data.buttons-y;
         width: root.width - 2 * root.pad;
-        height: 40px;
-        spacing: 12px;
+        height: 32px;
+        spacing: 8px;
         Button {
-            kind: 3;
-            horizontal-stretch: 1;
-            text: @tr("Принять");
-            clicked => { AppState.accept-note(root.data.id); }
+            kind: 2;
+            height: 32px;
+            text: @tr("Отклонить");
+            clicked => { AppState.delete-note(root.data.id); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            height: 32px;
+            text: @tr("Изменить");
+            clicked => { root.open(); }
         }
         Button {
-            text: @tr("Удалить");
-            clicked => { AppState.delete-note(root.data.id); }
+            kind: 1;
+            height: 32px;
+            text: @tr("Принять");
+            clicked => { AppState.accept-note(root.data.id); }
         }
     }
 
