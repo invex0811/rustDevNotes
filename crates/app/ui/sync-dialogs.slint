@@ -70,6 +70,8 @@ export component SettingsDialog inherits Modal {
     // Esc closes the dialog from the start.
     init => { root.focus-panel(); }
 
+    property <bool> licenses-open: false;
+
     VerticalLayout {
         padding: 24px;
         spacing: 16px;
@@ -77,7 +79,7 @@ export component SettingsDialog inherits Modal {
         Text {
             text: root.title;
             font-size: 20px;
-            font-weight: 700;
+            font-weight: 600;
             color: Theme.text;
         }
 
@@ -177,6 +179,35 @@ export component SettingsDialog inherits Modal {
                     color: Theme.text;
                 }
                 Small { text: AppState.update-text; }
+                Small {
+                    text: @tr("Шрифты Inter и JetBrains Mono встроены в программу и распространяются по лицензии SIL Open Font License 1.1.");
+                }
+                HorizontalLayout {
+                    Button {
+                        text: root.licenses-open ? @tr("Скрыть лицензию шрифтов") : @tr("Лицензия шрифтов (OFL)");
+                        clicked => { root.licenses-open = !root.licenses-open; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if root.licenses-open: Rectangle {
+                    height: 200px;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.code-bg;
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 12px;
+                            Text {
+                                text: AppState.font-licenses;
+                                wrap: word-wrap;
+                                font-family: Theme.font-mono;
+                                font-size: Theme.font-size-caption;
+                                color: Theme.text-secondary;
+                            }
+                        }
+                    }
+                }
                 // Required by the Slint royalty-free license.
                 HorizontalLayout {
                     alignment: start;

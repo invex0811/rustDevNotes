@@ -119,7 +119,7 @@ export component NoteDialog inherits Modal {
             bordered: false;
             height: 44px;
             font-size: 24px;
-            font-weight: 700;
+            font-weight: 600;
             placeholder: @tr("Заголовок");
             label: @tr("Заголовок");
             text <=> AppState.dialog-title;
@@ -409,7 +409,7 @@ export component LabelDialog inherits Modal {
         Text {
             text: root.title;
             font-size: 20px;
-            font-weight: 700;
+            font-weight: 600;
             color: Theme.text;
         }
 
@@ -486,7 +486,7 @@ export component ProjectDialog inherits Modal {
         Text {
             text: root.title;
             font-size: 20px;
-            font-weight: 700;
+            font-weight: 600;
             color: Theme.text;
         }
 
@@ -542,7 +542,7 @@ export component Toast inherits Rectangle {
     border-color: Theme.text-muted.with-alpha(0.5);
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 6px;
-    drop-shadow-color: #000000a0;
+    drop-shadow-color: Theme.shadow;
     accessible-role: text;
     accessible-label: AppState.toast-text;
     accessible-live-region: polite;

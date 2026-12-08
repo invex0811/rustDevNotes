@@ -70,7 +70,7 @@ export component NoteCard inherits Rectangle {
     animate border-color { duration: Theme.hover-duration; }
     drop-shadow-blur: root.dragging ? 24px : 0;
     drop-shadow-offset-y: root.dragging ? 8px : 0;
-    drop-shadow-color: #000000a0;
+    drop-shadow-color: Theme.shadow;
     accessible-role: button;
     accessible-label: root.data.title-text;
     accessible-description: root.review ? "" : root.board ? @tr("Ctrl+Enter выбирает карточку. Стрелки влево и вправо переносят её в другую колонку") : @tr("Ctrl+Enter выбирает карточку");

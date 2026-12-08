@@ -2,7 +2,6 @@
 import "../assets/fonts/Inter-Regular.ttf";
 import "../assets/fonts/Inter-Medium.ttf";
 import "../assets/fonts/Inter-SemiBold.ttf";
-import "../assets/fonts/Inter-Bold.ttf";
 import "../assets/fonts/JetBrainsMono-Regular.ttf";
 import "../assets/fonts/JetBrainsMono-Medium.ttf";
 
@@ -106,7 +105,7 @@ export component AppWindow inherits Window {
                         min-width: 100px;
                         max-width: 360px;
                         font-size: Theme.font-size-title;
-                        font-weight: 700;
+                        font-weight: 600;
                         color: Theme.text;
                         accessible-role: text;
                     }
@@ -230,7 +229,7 @@ export component AppWindow inherits Window {
         border-width: 1px;
         border-color: Theme.border;
         drop-shadow-blur: 8px;
-        drop-shadow-color: #00000080;
+        drop-shadow-color: Theme.shadow-soft;
         accessible-role: none;
         hint-text := Text {
             text: SidebarHint.text;

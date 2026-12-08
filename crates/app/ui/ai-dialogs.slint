@@ -18,7 +18,7 @@ component DialogHeader inherits HorizontalLayout {
         Text {
             text: root.title;
             font-size: 24px;
-            font-weight: 700;
+            font-weight: 600;
             color: Theme.text;
         }
         Text {
@@ -486,7 +486,7 @@ export component ConfirmDeleteAllDialog inherits Modal {
             text: root.title;
             wrap: word-wrap;
             font-size: 20px;
-            font-weight: 700;
+            font-weight: 600;
             color: Theme.text;
         }
         Text {
@@ -570,7 +570,7 @@ export component SelectionBar inherits Rectangle {
     border-color: Theme.border;
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 6px;
-    drop-shadow-color: #000000a0;
+    drop-shadow-color: Theme.shadow;
     accessible-role: groupbox;
     accessible-label: @tr("Выбрано: {}", AppState.selection-count);
 
