@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1232,7 +1232,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde_json",
  "time",
@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes-mcp"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "devnotes-core",
  "devnotes-store",
@@ -1257,7 +1257,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes-sheets"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "boa_engine",
  "devnotes-core",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "devnotes-store"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "devnotes-core",
  "rusqlite",
