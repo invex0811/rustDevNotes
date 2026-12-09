@@ -362,15 +362,27 @@ pub const UPDATES_AUTO: &str =
     "Новые версии скачиваются сами и ставятся, когда вы закрываете программу.";
 pub const UPDATES_OFF: &str =
     "Эта сборка собрана из исходников и сама не обновляется. Новые версии: GitHub Releases.";
+pub const UPDATE_CHECKING: &str = "Проверяю обновления…";
+pub const UPDATE_LATEST: &str = "У вас последняя версия.";
+pub const UPDATE_FAILED: &str =
+    "Не получилось проверить обновления. Проверьте интернет и попробуйте ещё раз.";
+pub const UPDATE_BROKEN: &str = "Скачанное обновление повреждено. Скачиваю его заново…";
 
 /// "DevNotes обновлён до версии 1.1.0"
 pub fn updated(version: &str) -> String {
     format!("DevNotes обновлён до версии {version}")
 }
 
+/// "Скачиваю версию 1.1.0…"
+pub fn update_downloading(version: &str) -> String {
+    format!("Скачиваю версию {version}…")
+}
+
 /// Shown in the settings once the update is downloaded.
 pub fn update_ready(version: &str) -> String {
-    format!("Версия {version} скачана и установится, когда вы закроете программу.")
+    format!(
+        "Версия {version} скачана. Перезапустите программу сейчас, или она обновится, когда вы её закроете."
+    )
 }
 
 #[cfg(test)]

@@ -2,30 +2,33 @@
 //! themselves (`DEVNOTES_UPDATES=1` at build time); a build from source
 //! never does.
 //!
-//! While the program runs, a background thread asks GitHub for the latest
-//! release soon after start and then once a day. A newer `DevNotes.exe` is
-//! downloaded into `<data>\update\`, checked against the release's SHA-256
-//! file and kept there. When the window closes, the running exe is renamed
-//! to `*.old` (Windows allows renaming a running exe) and the new one is put
-//! in its place. The next start removes the old file and says that the
-//! program was updated.
+//! A background thread asks GitHub for the latest release soon after start,
+//! then once a day, and at once when "Проверить обновления" is pressed. A
+//! newer `DevNotesSetup.exe` is downloaded into `<data>\update\`, checked
+//! against the release's SHA-256 file and kept there. It runs silently when
+//! the window closes, or right away with "Перезапустить и обновить", which
+//! also starts the new version (see `installer/devnotes.iss`). The next
+//! start sees that the downloaded version is its own, says the program was
+//! updated and removes the setup.
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub const REPO: &str = "invex0811/rustDevNotes";
-const ASSET: &str = "DevNotes.exe";
-const SHA_ASSET: &str = "DevNotes.exe.sha256";
+const ASSET: &str = "DevNotesSetup.exe";
+const SHA_ASSET: &str = "DevNotesSetup.exe.sha256";
 
 /// The first check waits for the window to settle.
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(30);
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
-/// No release of this program is near this size; more is not a release.
-const MAX_EXE_BYTES: u64 = 128 * 1024 * 1024;
+/// No setup of this program is near this size; more is not a release.
+const MAX_SETUP_BYTES: u64 = 128 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Replaces the GitHub API address of the latest release, for testing the
@@ -69,7 +72,7 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 pub struct Release {
     /// `1.2.3`, without the `v`.
     pub version: String,
-    pub exe_url: String,
+    pub setup_url: String,
     pub sha_url: String,
 }
 
@@ -93,12 +96,12 @@ pub fn release_from_json(text: &str) -> Option<Release> {
     };
     Some(Release {
         version: format!("{major}.{minor}.{patch}"),
-        exe_url: asset(ASSET)?,
+        setup_url: asset(ASSET)?,
         sha_url: asset(SHA_ASSET)?,
     })
 }
 
-/// The hash in `DevNotes.exe.sha256`: `<64 hex digits>  DevNotes.exe`.
+/// The hash in `DevNotesSetup.exe.sha256`: `<64 hex digits>  DevNotesSetup.exe`.
 pub fn parse_sha256_file(text: &str) -> Option<String> {
     let hash = text.split_whitespace().next()?.to_ascii_lowercase();
     (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hash)
@@ -123,132 +126,171 @@ fn file_sha256(path: &Path) -> std::io::Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
-/// `<data>\update`: the downloaded exe and what it is.
+/// `<data>\update`: the downloaded setup and what it is.
 fn update_dir(data: &Path) -> PathBuf {
     data.join("update")
 }
 
-/// The downloaded exe, waiting for the window to close.
+/// The downloaded setup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Staged {
     pub version: String,
     pub sha256: String,
-    pub exe: PathBuf,
+    pub setup: PathBuf,
 }
 
-const STAGED_EXE: &str = "DevNotes.exe";
-/// `<version> <sha256>` of the staged exe.
+const STAGED_SETUP: &str = "DevNotesSetup.exe";
+/// `<version> <sha256>` of the staged setup.
 const STAGED_INFO: &str = "staged.txt";
-/// The version just installed, for the message on the next start.
-const INSTALLED_INFO: &str = "installed.txt";
 
 pub fn staged(data: &Path) -> Option<Staged> {
     let dir = update_dir(data);
     let info = std::fs::read_to_string(dir.join(STAGED_INFO)).ok()?;
     let (version, sha256) = info.trim().split_once(' ')?;
-    let exe = dir.join(STAGED_EXE);
-    exe.is_file().then(|| Staged {
+    let setup = dir.join(STAGED_SETUP);
+    setup.is_file().then(|| Staged {
         version: version.to_owned(),
         sha256: sha256.to_owned(),
-        exe,
+        setup,
     })
 }
 
 fn clear_staged(data: &Path) {
     let dir = update_dir(data);
-    for name in [STAGED_INFO, STAGED_EXE] {
+    for name in [STAGED_INFO, STAGED_SETUP] {
         let _ = std::fs::remove_file(dir.join(name));
     }
 }
 
-/// The old exe next to the running one, left by the last update.
-fn old_path(exe: &Path) -> PathBuf {
-    let mut name = exe.file_name().unwrap_or_default().to_os_string();
-    name.push(".old");
-    exe.with_file_name(name)
-}
-
-/// Puts `new` in place of `exe`. The running exe can be renamed but not
-/// overwritten, so it moves aside to `*.old` first and comes back if the
-/// copy fails.
-pub fn replace_exe(exe: &Path, new: &Path) -> std::io::Result<()> {
-    let old = old_path(exe);
-    // A leftover from an update whose exe was still running somewhere
-    // (Claude Code's `mcp`); it is free by now or this fails.
-    if old.exists() {
-        std::fs::remove_file(&old)?;
-    }
-    std::fs::rename(exe, &old)?;
-    if let Err(err) = std::fs::copy(new, exe) {
-        let _ = std::fs::remove_file(exe);
-        std::fs::rename(&old, exe)?;
-        return Err(err);
-    }
-    Ok(())
-}
-
-/// Called when the window has closed: installs a staged update that is
-/// newer than this build and still matches its hash.
-pub fn install_staged(data: &Path) {
-    let Some(staged) = staged(data) else { return };
-    let current = env!("CARGO_PKG_VERSION");
+/// The staged setup, if it is newer than `current` and still matches its
+/// hash. One that is not newer is removed.
+fn ready_for(data: &Path, current: &str) -> Option<Staged> {
+    let staged = staged(data)?;
     if !is_newer(&staged.version, current) {
         clear_staged(data);
-        return;
+        return None;
     }
-    match file_sha256(&staged.exe) {
-        Ok(hash) if hash == staged.sha256 => {}
+    match file_sha256(&staged.setup) {
+        Ok(hash) if hash == staged.sha256 => Some(staged),
         Ok(_) => {
-            tracing::warn!("the downloaded update changed on disk, dropping it");
+            tracing::warn!("the downloaded setup changed on disk, dropping it");
             clear_staged(data);
-            return;
+            None
         }
         Err(err) => {
-            tracing::warn!("could not read the downloaded update: {err}");
-            return;
+            tracing::warn!("could not read the downloaded setup: {err}");
+            None
         }
-    }
-    let exe = match std::env::current_exe() {
-        Ok(exe) => exe,
-        Err(err) => {
-            tracing::warn!("no path to the running exe: {err}");
-            return;
-        }
-    };
-    match replace_exe(&exe, &staged.exe) {
-        Ok(()) => {
-            tracing::info!(version = %staged.version, exe = %exe.display(), "update installed");
-            let _ = std::fs::write(update_dir(data).join(INSTALLED_INFO), &staged.version);
-            clear_staged(data);
-        }
-        // E.g. the exe lies in a folder the user may not write to. The
-        // download stays; the next close tries again.
-        Err(err) => tracing::warn!(exe = %exe.display(), "update not installed: {err}"),
     }
 }
 
-/// Called on start: removes the old exe and tells which version the last
-/// close installed, if it is this one.
-pub fn just_installed(data: &Path) -> Option<String> {
-    if let Ok(exe) = std::env::current_exe() {
-        let old = old_path(&exe);
-        if old.exists()
-            && let Err(err) = std::fs::remove_file(&old)
+/// The downloaded update, ready to install.
+pub fn ready(data: &Path) -> Option<Staged> {
+    ready_for(data, env!("CARGO_PKG_VERSION"))
+}
+
+/// The arguments for a silent update. The setup waits for `pid` to end, so
+/// the new version never meets the old window's instance lock.
+pub fn setup_args(pid: u32, relaunch: bool, log: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    args.push(format!("/WAITPID={pid}").into());
+    if relaunch {
+        args.push("/RELAUNCH".into());
+    }
+    let mut log_arg = OsString::from("/LOG=");
+    log_arg.push(log);
+    args.push(log_arg);
+    args
+}
+
+/// Starts the staged setup silently; call it as the last thing before the
+/// process ends. `relaunch` starts the new version once it is installed.
+pub fn install(staged: &Staged, data: &Path, relaunch: bool) -> bool {
+    let log = crate::paths::logs_dir(data).join("setup.log");
+    let args = setup_args(std::process::id(), relaunch, &log);
+    match std::process::Command::new(&staged.setup).args(args).spawn() {
+        Ok(_) => {
+            tracing::info!(version = %staged.version, relaunch, "update setup started");
+            true
+        }
+        Err(err) => {
+            tracing::warn!("could not start the update setup: {err}");
+            false
+        }
+    }
+}
+
+/// Removes the exes the setup moved aside (`DevNotes.exe.old`,
+/// `DevNotes.exe.1.old`) while they were still running.
+fn remove_old_exes(dir: &Path, exe_name: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let prefix = exe_name.to_lowercase();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if name.starts_with(&prefix)
+            && name.ends_with(".old")
+            && let Err(err) = std::fs::remove_file(entry.path())
         {
             // Still running as `mcp` for Claude Code; next start then.
-            tracing::info!(path = %old.display(), "old exe not removed yet: {err}");
+            tracing::info!(path = %entry.path().display(), "old exe not removed yet: {err}");
         }
     }
-    let path = update_dir(data).join(INSTALLED_INFO);
-    let version = std::fs::read_to_string(&path).ok()?;
-    let _ = std::fs::remove_file(&path);
-    let version = version.trim().to_owned();
-    (version == env!("CARGO_PKG_VERSION")).then_some(version)
 }
 
-/// Checks for updates in the background while the program runs.
-/// `ready` gets the version once it is downloaded and checked.
-pub fn start(data: PathBuf, ready: impl Fn(String) + Send + 'static) {
+/// What the start learns about the last update: the version it installed,
+/// if it is `current`. A staged setup that is not newer is done with.
+fn installed_now(data: &Path, current: &str) -> Option<String> {
+    let staged = staged(data)?;
+    if is_newer(&staged.version, current) {
+        return None;
+    }
+    clear_staged(data);
+    (staged.version == current).then_some(staged.version)
+}
+
+/// Called on start: cleans up after the last update and tells which
+/// version it installed, if it is this one.
+pub fn just_installed(data: &Path) -> Option<String> {
+    if let Ok(exe) = std::env::current_exe()
+        && let (Some(dir), Some(name)) = (exe.parent(), exe.file_name())
+    {
+        remove_old_exes(dir, &name.to_string_lossy());
+    }
+    installed_now(data, env!("CARGO_PKG_VERSION"))
+}
+
+/// Where a check stands, for the settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Progress {
+    Checking,
+    Downloading(String),
+    /// Nothing newer than this build.
+    Latest,
+    /// This version is downloaded, checked and ready to install.
+    Ready(String),
+    Failed,
+}
+
+/// Asks the background thread for a check now.
+pub struct Checker {
+    now: mpsc::Sender<()>,
+}
+
+impl Checker {
+    pub fn check_now(&self) {
+        let _ = self.now.send(());
+    }
+}
+
+/// Checks for updates in the background while the program runs. `report`
+/// gets each step and whether the user asked for this check.
+pub fn start(data: PathBuf, report: impl Fn(Progress, bool) + Send + 'static) -> Option<Checker> {
+    let (now, asked) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("update".into())
         .spawn(move || {
@@ -262,23 +304,40 @@ pub fn start(data: PathBuf, ready: impl Fn(String) + Send + 'static) {
                     return;
                 }
             };
-            std::thread::sleep(FIRST_CHECK_AFTER);
+            let mut wait = FIRST_CHECK_AFTER;
             loop {
-                match runtime.block_on(check(&data)) {
-                    Ok(Some(version)) => ready(version),
-                    Ok(None) => {}
-                    Err(err) => tracing::info!("update check failed: {err}"),
+                let by_user = match asked.recv_timeout(wait) {
+                    Ok(()) => true,
+                    Err(mpsc::RecvTimeoutError::Timeout) => false,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                };
+                // Presses during the last check ask for nothing more.
+                while asked.try_recv().is_ok() {}
+                report(Progress::Checking, by_user);
+                let downloading =
+                    |version: &str| report(Progress::Downloading(version.to_owned()), by_user);
+                match runtime.block_on(check(&data, &downloading)) {
+                    Ok(Some(version)) => report(Progress::Ready(version), by_user),
+                    Ok(None) => report(Progress::Latest, by_user),
+                    Err(err) => {
+                        tracing::info!("update check failed: {err}");
+                        report(Progress::Failed, by_user);
+                    }
                 }
-                std::thread::sleep(CHECK_EVERY);
+                wait = CHECK_EVERY;
             }
         });
-    if let Err(err) = spawned {
-        tracing::warn!("updates off, no thread: {err}");
+    match spawned {
+        Ok(_) => Some(Checker { now }),
+        Err(err) => {
+            tracing::warn!("updates off, no thread: {err}");
+            None
+        }
     }
 }
 
 /// One check: the version that is downloaded and waiting, if any.
-async fn check(data: &Path) -> Result<Option<String>, String> {
+async fn check(data: &Path, downloading: &dyn Fn(&str)) -> Result<Option<String>, String> {
     devnotes_sheets::install_crypto();
     let http = reqwest::Client::builder()
         .timeout(TIMEOUT)
@@ -287,24 +346,24 @@ async fn check(data: &Path) -> Result<Option<String>, String> {
         .map_err(|err| err.to_string())?;
     let answer = get_text(&http, &feed_url()).await?;
     let Some(release) = release_from_json(&answer) else {
-        return Err("no DevNotes.exe in the latest release".into());
+        return Err(format!("no {ASSET} in the latest release"));
     };
     if !is_newer(&release.version, env!("CARGO_PKG_VERSION")) {
         return Ok(None);
     }
-    if let Some(staged) = staged(data)
+    if let Some(staged) = ready(data)
         && staged.version == release.version
     {
         return Ok(Some(release.version));
     }
     let sha = parse_sha256_file(&get_text(&http, &release.sha_url).await?)
         .ok_or("the release's SHA-256 file is not a hash")?;
+    downloading(&release.version);
     let dir = update_dir(data);
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
     clear_staged(data);
-    let part = dir.join("DevNotes.exe.part");
-    let got = download(&http, &release.exe_url, &part).await;
-    let got = match got {
+    let part = dir.join("DevNotesSetup.exe.part");
+    let got = match download(&http, &release.setup_url, &part).await {
         Ok(hash) => hash,
         Err(err) => {
             let _ = std::fs::remove_file(&part);
@@ -313,12 +372,14 @@ async fn check(data: &Path) -> Result<Option<String>, String> {
     };
     if got != sha {
         let _ = std::fs::remove_file(&part);
-        return Err(format!("downloaded exe does not match its SHA-256 ({got})"));
+        return Err(format!(
+            "downloaded setup does not match its SHA-256 ({got})"
+        ));
     }
-    std::fs::rename(&part, dir.join(STAGED_EXE)).map_err(|err| err.to_string())?;
+    std::fs::rename(&part, dir.join(STAGED_SETUP)).map_err(|err| err.to_string())?;
     std::fs::write(dir.join(STAGED_INFO), format!("{} {sha}", release.version))
         .map_err(|err| err.to_string())?;
-    tracing::info!(version = %release.version, "update downloaded, installs when the window closes");
+    tracing::info!(version = %release.version, "update downloaded");
     Ok(Some(release.version))
 }
 
@@ -341,8 +402,8 @@ async fn download(http: &reqwest::Client, url: &str, to: &Path) -> Result<String
     let mut size: u64 = 0;
     while let Some(chunk) = response.chunk().await.map_err(|err| err.to_string())? {
         size += chunk.len() as u64;
-        if size > MAX_EXE_BYTES {
-            return Err("the download is too large for DevNotes.exe".into());
+        if size > MAX_SETUP_BYTES {
+            return Err(format!("the download is too large for {ASSET}"));
         }
         hasher.update(&chunk);
         file.write_all(&chunk).map_err(|err| err.to_string())?;
@@ -389,15 +450,17 @@ mod tests {
     }
 
     #[test]
-    fn the_release_names_both_files() {
+    fn the_release_names_the_setup_and_its_hash() {
         let release = release_from_json(&release_json("v1.1.0", false, &[SHA_ASSET, ASSET]));
         assert_eq!(
             release,
             Some(Release {
                 version: "1.1.0".into(),
-                exe_url: format!("https://github.com/{REPO}/releases/download/v1.1.0/DevNotes.exe"),
+                setup_url: format!(
+                    "https://github.com/{REPO}/releases/download/v1.1.0/DevNotesSetup.exe"
+                ),
                 sha_url: format!(
-                    "https://github.com/{REPO}/releases/download/v1.1.0/DevNotes.exe.sha256"
+                    "https://github.com/{REPO}/releases/download/v1.1.0/DevNotesSetup.exe.sha256"
                 ),
             })
         );
@@ -409,6 +472,15 @@ mod tests {
             release_from_json(&release_json("v1.1.0", false, &[ASSET])),
             None
         );
+        // A release with only the bare exe, as v1.0.0 had, is not one.
+        assert_eq!(
+            release_from_json(&release_json(
+                "v1.1.0",
+                false,
+                &["DevNotes.exe", "DevNotes.exe.sha256"]
+            )),
+            None
+        );
         assert_eq!(release_from_json("{\"message\": \"Not Found\"}"), None);
         assert_eq!(release_from_json("<html>"), None);
     }
@@ -417,72 +489,13 @@ mod tests {
     fn the_hash_file_is_read_as_release_yml_writes_it() {
         let hash = "a".repeat(64);
         assert_eq!(
-            parse_sha256_file(&format!("{hash}  DevNotes.exe\r\n")),
+            parse_sha256_file(&format!("{hash}  DevNotesSetup.exe\r\n")),
             Some(hash.clone())
         );
         assert_eq!(parse_sha256_file(&"B".repeat(64)), Some("b".repeat(64)));
-        assert_eq!(parse_sha256_file("abc  DevNotes.exe"), None);
+        assert_eq!(parse_sha256_file("abc  DevNotesSetup.exe"), None);
         assert_eq!(parse_sha256_file(&"g".repeat(64)), None);
         assert_eq!(parse_sha256_file(""), None);
-    }
-
-    #[test]
-    fn the_exe_is_replaced_and_the_old_one_kept_aside() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let exe = dir.path().join("DevNotes.exe");
-        let new = dir.path().join("new.exe");
-        std::fs::write(&exe, "old build").unwrap();
-        std::fs::write(&new, "new build").unwrap();
-        replace_exe(&exe, &new).unwrap();
-        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new build");
-        assert_eq!(
-            std::fs::read_to_string(old_path(&exe)).unwrap(),
-            "old build"
-        );
-
-        // The next update replaces the leftover too.
-        std::fs::write(&new, "newer build").unwrap();
-        replace_exe(&exe, &new).unwrap();
-        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "newer build");
-        assert_eq!(
-            std::fs::read_to_string(old_path(&exe)).unwrap(),
-            "new build"
-        );
-    }
-
-    #[test]
-    fn a_failed_copy_puts_the_old_exe_back() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let exe = dir.path().join("DevNotes.exe");
-        std::fs::write(&exe, "old build").unwrap();
-        let missing = dir.path().join("missing.exe");
-        assert!(replace_exe(&exe, &missing).is_err());
-        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "old build");
-        assert!(!old_path(&exe).exists());
-    }
-
-    #[test]
-    fn a_staged_update_is_found_and_its_hash_checked() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let data = dir.path();
-        assert_eq!(staged(data), None);
-        let update = update_dir(data);
-        std::fs::create_dir_all(&update).unwrap();
-        std::fs::write(update.join(STAGED_EXE), "new build").unwrap();
-        let hash = file_sha256(&update.join(STAGED_EXE)).unwrap();
-        // SHA-256 of "new build".
-        assert_eq!(hash.len(), 64);
-        std::fs::write(update.join(STAGED_INFO), format!("9.9.9 {hash}\n")).unwrap();
-        assert_eq!(
-            staged(data),
-            Some(Staged {
-                version: "9.9.9".into(),
-                sha256: hash,
-                exe: update.join(STAGED_EXE),
-            })
-        );
-        clear_staged(data);
-        assert_eq!(staged(data), None);
     }
 
     #[test]
@@ -494,5 +507,106 @@ mod tests {
             file_sha256(&path).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    /// Stages `content` as `version`, recorded with the hash of `hashed`.
+    fn stage(data: &Path, version: &str, content: &str, hashed: &str) {
+        let dir = update_dir(data);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(STAGED_SETUP), hashed).unwrap();
+        let hash = file_sha256(&dir.join(STAGED_SETUP)).unwrap();
+        std::fs::write(dir.join(STAGED_SETUP), content).unwrap();
+        std::fs::write(dir.join(STAGED_INFO), format!("{version} {hash}\n")).unwrap();
+    }
+
+    fn staged_now(data: &Path) -> Option<String> {
+        staged(data).map(|s| s.version)
+    }
+
+    #[test]
+    fn only_a_newer_intact_setup_is_ready() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let data = dir.path();
+        assert_eq!(ready_for(data, "1.0.0"), None);
+
+        stage(data, "1.1.0", "setup", "setup");
+        let staged = ready_for(data, "1.0.0").unwrap();
+        assert_eq!(staged.version, "1.1.0");
+        assert_eq!(staged.setup, update_dir(data).join(STAGED_SETUP));
+
+        // Not newer: removed.
+        assert_eq!(ready_for(data, "1.1.0"), None);
+        assert_eq!(staged_now(data), None);
+
+        // Changed on disk since it was checked: removed.
+        stage(data, "1.1.0", "tampered", "setup");
+        assert_eq!(ready_for(data, "1.0.0"), None);
+        assert_eq!(staged_now(data), None);
+    }
+
+    #[test]
+    fn the_start_after_an_update_reports_it_once() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let data = dir.path();
+        assert_eq!(installed_now(data, "1.1.0"), None);
+
+        // The setup has not run yet (or failed): keep it for the next try.
+        stage(data, "1.1.0", "setup", "setup");
+        assert_eq!(installed_now(data, "1.0.0"), None);
+        assert_eq!(staged_now(data), Some("1.1.0".into()));
+
+        // It ran: this is the version it installed.
+        assert_eq!(installed_now(data, "1.1.0"), Some("1.1.0".into()));
+        assert_eq!(staged_now(data), None);
+        assert_eq!(installed_now(data, "1.1.0"), None);
+
+        // An older leftover is dropped without a word.
+        stage(data, "1.0.5", "setup", "setup");
+        assert_eq!(installed_now(data, "1.1.0"), None);
+        assert_eq!(staged_now(data), None);
+    }
+
+    #[test]
+    fn the_setup_runs_silently_and_waits_for_the_window() {
+        let log = Path::new(r"C:\Users\A B\AppData\Roaming\DevNotes\logs\setup.log");
+        let args = |relaunch| -> Vec<String> {
+            setup_args(42, relaunch, log)
+                .into_iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(
+            args(true),
+            [
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/WAITPID=42",
+                "/RELAUNCH",
+                r"/LOG=C:\Users\A B\AppData\Roaming\DevNotes\logs\setup.log",
+            ]
+        );
+        assert!(!args(false).iter().any(|a| a == "/RELAUNCH"));
+    }
+
+    #[test]
+    fn old_exes_moved_aside_are_removed() {
+        let dir = tempfile::TempDir::new().unwrap();
+        for name in [
+            "DevNotes.exe",
+            "DevNotes.exe.old",
+            "DevNotes.exe.1.old",
+            "notes.old",
+            "LICENSE.txt",
+        ] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        remove_old_exes(dir.path(), "devnotes.exe");
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["DevNotes.exe", "LICENSE.txt", "notes.old"]);
     }
 }
