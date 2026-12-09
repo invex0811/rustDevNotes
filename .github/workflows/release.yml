@@ -49,21 +49,29 @@ jobs:
           DEVNOTES_UPDATES: "1"
         run: cargo build --release -p devnotes
 
-      - name: Package
+      # The installer is the only download; installed copies update by
+      # running a newer one silently (installer/devnotes.iss).
+      - name: Installer
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/devnotes.exe dist/DevNotes.exe
-          $hash = (Get-FileHash dist/DevNotes.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  DevNotes.exe" | Out-File -Encoding ascii dist/DevNotes.exe.sha256
-          Get-Content dist/DevNotes.exe.sha256
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup did not install" }
+          }
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          & $iscc /Q "/DAppVersion=$version" "/DSourceExe=$PWD\target\release\devnotes.exe" "/O$PWD\dist" installer\devnotes.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          $hash = (Get-FileHash dist/DevNotesSetup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  DevNotesSetup.exe" | Out-File -Encoding ascii dist/DevNotesSetup.exe.sha256
+          Get-Content dist/DevNotesSetup.exe.sha256
 
       - name: Publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/DevNotes.exe dist/DevNotes.exe.sha256 `
+          gh release create "${{ github.ref_name }}" dist/DevNotesSetup.exe dist/DevNotesSetup.exe.sha256 `
             --title "DevNotes ${{ github.ref_name }}" `
             --notes-file .github/release-notes.md `
             --verify-tag

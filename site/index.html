@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DevNotes — заметки разработчика для Windows</title>
-<meta name="description" content="Идеи, баги и фиксы со статусами, метками и проектами. Один файл DevNotes.exe для Windows 10 и 11, без установки.">
+<meta name="description" content="Идеи, баги и фиксы со статусами, метками и проектами. Для Windows 10 и 11, установка без прав администратора.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
   :root {
@@ -61,8 +61,8 @@
   <h1>Заметки разработчика: идеи, баги и фиксы в одном окне</h1>
   <p class="lead">Статусы, метки и проекты, доска по статусам, задачи для ИИ в один клик. Работает без интернета, а по желанию синхронизируется с вашей Google Таблицей.</p>
 
-  <a class="download" href="https://github.com/invex0811/rustDevNotes/releases/latest/download/DevNotes.exe">Скачать для Windows</a>
-  <p class="meta">Windows 10 и 11, 64 бита. Один файл <code>DevNotes.exe</code>, около 24 МБ, установка не нужна.
+  <a class="download" href="https://github.com/invex0811/rustDevNotes/releases/latest/download/DevNotesSetup.exe">Скачать для Windows</a>
+  <p class="meta">Windows 10 и 11, 64 бита. Установщик <code>DevNotesSetup.exe</code>, около 10 МБ, права администратора не нужны.
     <a href="https://github.com/invex0811/rustDevNotes/releases/latest">Все файлы выпуска и SHA-256</a></p>
 
   <figure>
@@ -77,7 +77,7 @@
     <div class="card"><h3>ИИ и Claude Code</h3><p>«Скопировать для ИИ» собирает задачу для чата. Claude Code читает заметки и добавляет найденные баги.</p></div>
     <div class="card"><h3>Google Таблица</h3><p>По желанию: заметки на всех ваших компьютерах и общие проекты с другими людьми.</p></div>
     <div class="card"><h3>Лёгкая</h3><p>Нативное окно без браузера внутри. Открывается меньше чем за секунду, в простое не грузит процессор.</p></div>
-    <div class="card"><h3>Обновляется сама</h3><p>Новая версия скачивается в фоне и ставится, когда вы закрываете программу.</p></div>
+    <div class="card"><h3>Обновляется сама</h3><p>Новая версия скачивается в фоне. Поставить её можно одной кнопкой в настройках или просто закрыв программу.</p></div>
   </div>
 
   <figure>
@@ -87,8 +87,8 @@
 
   <h2>Как начать</h2>
   <ol>
-    <li><b>Скачайте</b> <code>DevNotes.exe</code> кнопкой выше и положите в любую папку.</li>
-    <li><b>Запустите.</b> Windows может показать «Система Windows защитила ваш компьютер»: у программы нет платной цифровой подписи. Нажмите «Подробнее» → «Выполнить в любом случае». Это нужно один раз.</li>
+    <li><b>Скачайте</b> <code>DevNotesSetup.exe</code> кнопкой выше и запустите. DevNotes появится в меню «Пуск».</li>
+    <li><b>Если Windows предупредит.</b> Windows может показать «Система Windows защитила ваш компьютер»: у программы нет платной цифровой подписи. Нажмите «Подробнее» → «Выполнить в любом случае». Это нужно один раз.</li>
     <li><b>Пишите заметки.</b> Всё сохраняется на компьютере в <code>%APPDATA%\DevNotes</code>. Таблица и Claude Code подключаются в «Настройках»: <a href="https://github.com/invex0811/rustDevNotes/blob/main/docs/SETUP_SHEETS.md">Google Таблица</a>, <a href="https://github.com/invex0811/rustDevNotes/blob/main/docs/MCP.md">Claude Code</a>.</li>
   </ol>
 

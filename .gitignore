@@ -19,3 +19,6 @@ Desktop.ini
 
 # Measurement scratch output
 /measurements/raw/
+
+# Installer built locally by ISCC
+/installer/Output/

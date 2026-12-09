@@ -39,7 +39,7 @@ DevNotes Desktop — десктопное приложение заметок д
 
 | Было в веб-версии | Стало |
 | --- | --- |
-| Сайт на GitHub Pages | Программа `DevNotes.exe` для Windows 10 и 11, выпуски в GitHub Releases |
+| Сайт на GitHub Pages | Установщик `DevNotesSetup.exe` для Windows 10 и 11 (без прав администратора), выпуски в GitHub Releases |
 | React, Tailwind, Vite | Rust и Slint, без webview |
 | IndexedDB как кэш | SQLite как основное хранилище на компьютере |
 | Демо-режим `?demo=1` | Локальный режим: программа полностью работает без подключённой таблицы |
@@ -71,7 +71,7 @@ DevNotes Desktop — десктопное приложение заметок д
 | Шрифты | Inter и JetBrains Mono, файлы шрифтов встроены через `import` в `.slint` |
 | Тексты интерфейса | `@tr(...)` в Slint и один модуль строк в Rust, чтобы позже добавить другой язык |
 | Качество кода | rustfmt, clippy с `-D warnings` |
-| CI | GitHub Actions на `windows-latest`: проверки на каждый PR и пуш в `main`; по тегу `v*` сборка `DevNotes.exe` и загрузка в Releases |
+| CI | GitHub Actions на `windows-latest`: проверки на каждый PR и пуш в `main`; по тегу `v*` сборка установщика `DevNotesSetup.exe` (Inno Setup) и загрузка в Releases |
 
 ```text
 D:\DevNotesDesktop\

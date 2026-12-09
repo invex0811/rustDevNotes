@@ -133,7 +133,7 @@ fn run(data: &std::path::Path) -> Result<()> {
         title,
         controller::window_events(&app),
     );
-    start_updates(&window, &app, data);
+    let relaunch = start_updates(&window, &app, data);
     window.run().context("event loop failed")?;
     app.borrow_mut().shutdown();
     let settings = Settings {
@@ -144,39 +144,121 @@ fn run(data: &std::path::Path) -> Result<()> {
     if let Err(err) = settings.save(&settings_path) {
         tracing::warn!("settings not saved: {err}");
     }
-    if update::enabled() {
-        update::install_staged(data);
+    // The setup waits for this process to end: nothing may come after it.
+    if update::enabled()
+        && let Some(staged) = update::ready(data)
+    {
+        update::install(&staged, data, relaunch.get());
     }
     tracing::info!("stopped");
     Ok(())
 }
 
-/// Tells about the update the last close installed and starts looking for
-/// the next one. A build from source only says it does not update itself.
+/// Tells about the update the last close installed, starts looking for the
+/// next one and wires "Проверить обновления" and "Перезапустить и
+/// обновить". The answer is set when the user asked for the restart. A
+/// build from source only says it does not update itself.
 fn start_updates(
     window: &AppWindow,
     app: &std::rc::Rc<std::cell::RefCell<controller::App>>,
     data: &std::path::Path,
-) {
+) -> std::rc::Rc<std::cell::Cell<bool>> {
+    let relaunch = std::rc::Rc::new(std::cell::Cell::new(false));
     let state = window.global::<AppState>();
     if !update::enabled() {
         state.set_update_text(strings::UPDATES_OFF.into());
-        return;
+        return relaunch;
     }
+    state.set_updates_on(true);
     state.set_update_text(strings::UPDATES_AUTO.into());
     if let Some(version) = update::just_installed(data) {
         app.borrow_mut().notify(&strings::updated(&version));
     }
     let ui = window.as_weak();
-    update::start(data.to_owned(), move |version| {
+    let Some(checker) = update::start(data.to_owned(), move |progress, asked| {
         let posted = ui.upgrade_in_event_loop(move |ui| {
-            ui.global::<AppState>()
-                .set_update_text(strings::update_ready(&version).into());
+            show_update(&ui.global::<AppState>(), progress, asked);
         });
         if let Err(err) = posted {
             tracing::warn!("the window is gone: {err}");
         }
+    }) else {
+        return relaunch;
+    };
+    let checker = std::rc::Rc::new(checker);
+    state.on_check_update({
+        let checker = checker.clone();
+        move || checker.check_now()
     });
+    state.on_install_update({
+        let ui = window.as_weak();
+        let data = data.to_owned();
+        let relaunch = relaunch.clone();
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            if update::ready(&data).is_none() {
+                let state = ui.global::<AppState>();
+                state.set_update_ready(false);
+                state.set_update_text(strings::UPDATE_BROKEN.into());
+                checker.check_now();
+                return;
+            }
+            // Closes as the user would: `run` returns, everything is saved
+            // and sent, then the setup starts.
+            relaunch.set(true);
+            if let Err(err) = ui.hide() {
+                tracing::warn!("could not close the window: {err}");
+            }
+        }
+    });
+    relaunch
+}
+
+/// A step of an update check in the settings. Checks nobody asked for say
+/// nothing until there is something to download.
+fn show_update(state: &AppState, progress: update::Progress, asked: bool) {
+    use update::Progress;
+    let text = match progress {
+        Progress::Checking => {
+            if !asked {
+                return;
+            }
+            state.set_update_busy(true);
+            strings::UPDATE_CHECKING.to_owned()
+        }
+        Progress::Downloading(version) => {
+            state.set_update_busy(true);
+            state.set_update_ready(false);
+            strings::update_downloading(&version)
+        }
+        Progress::Ready(version) => {
+            state.set_update_busy(false);
+            state.set_update_ready(true);
+            strings::update_ready(&version)
+        }
+        Progress::Latest => {
+            state.set_update_busy(false);
+            state.set_update_ready(false);
+            if asked {
+                strings::UPDATE_LATEST
+            } else {
+                strings::UPDATES_AUTO
+            }
+            .to_owned()
+        }
+        // A download made earlier stays ready to install.
+        Progress::Failed => {
+            state.set_update_busy(false);
+            if asked {
+                strings::UPDATE_FAILED.to_owned()
+            } else if state.get_update_ready() {
+                return;
+            } else {
+                strings::UPDATES_AUTO.to_owned()
+            }
+        }
+    };
+    state.set_update_text(text.into());
 }
 
 /// `devnotes.exe mcp`: the MCP server for Claude Code on stdin and stdout,

@@ -437,6 +437,14 @@ export global AppState {
     in property <string> data-path;
     in property <string> app-version;
     in property <string> update-text;
+    // This build updates itself (built by release.yml).
+    in property <bool> updates-on;
+    // A check or download is running.
+    in property <bool> update-busy;
+    // A newer version is downloaded and checked.
+    in property <bool> update-ready;
+    callback check-update();
+    callback install-update();
     // The SIL Open Font License of the embedded Inter and JetBrains Mono.
     in property <string> font-licenses;
     callback copy-mcp-command();

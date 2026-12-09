@@ -179,6 +179,24 @@ export component SettingsDialog inherits Modal {
                     color: Theme.text;
                 }
                 Small { text: AppState.update-text; }
+                if AppState.updates-on: HorizontalLayout {
+                    spacing: 10px;
+                    Button {
+                        text: @tr("Проверить обновления");
+                        enabled: !AppState.update-busy;
+                        clicked => {
+                            if !AppState.update-busy {
+                                AppState.check-update();
+                            }
+                        }
+                    }
+                    if AppState.update-ready: Button {
+                        kind: 1;
+                        text: @tr("Перезапустить и обновить");
+                        clicked => { AppState.install-update(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
                 Small {
                     text: @tr("Шрифты Inter и JetBrains Mono встроены в программу и распространяются по лицензии SIL Open Font License 1.1.");
                 }
