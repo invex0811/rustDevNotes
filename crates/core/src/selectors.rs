@@ -16,6 +16,8 @@ pub enum Scope {
     /// AI cards not accepted yet; hidden everywhere else.
     Review,
     Project(String),
+    /// Notes outside every project ("Без проекта").
+    NoProject,
 }
 
 /// Sidebar filters and search. At most one status and one label at a time.
@@ -57,6 +59,7 @@ pub fn is_in_scope(note: &Note, scope: &Scope) -> bool {
         Scope::Inbox => !note.archived && note.labels.is_empty(),
         Scope::Archive => note.archived,
         Scope::Project(id) => !note.archived && note.project_id.as_deref() == Some(id),
+        Scope::NoProject => !note.archived && note.project_id.is_none(),
         Scope::Review => unreachable!("handled above"),
     }
 }
@@ -155,6 +158,8 @@ pub struct Counts {
     pub archive: usize,
     pub review: usize,
     pub projects: HashMap<String, usize>,
+    /// Notes outside every project.
+    pub no_project: usize,
     /// Inside the current scope: new, wip, done.
     pub statuses: [usize; 3],
     /// Inside the current scope, keyed by [`label_key`].
@@ -197,8 +202,9 @@ pub fn count_notes(notes: &[Note], projects: &[Project], scope: &Scope) -> Count
             if note.labels.is_empty() {
                 counts.inbox += 1;
             }
-            if let Some(id) = &note.project_id {
-                *counts.projects.entry(id.clone()).or_default() += 1;
+            match &note.project_id {
+                Some(id) => *counts.projects.entry(id.clone()).or_default() += 1,
+                None => counts.no_project += 1,
             }
         }
         if is_in_scope(note, scope) {
@@ -303,9 +309,10 @@ mod tests {
         assert_eq!(select(&notes, &projects, Scope::Archive, f.clone()), ["b"]);
         assert_eq!(select(&notes, &projects, Scope::Review, f.clone()), ["f"]);
         assert_eq!(
-            select(&notes, &projects, Scope::Project("p1".into()), f),
+            select(&notes, &projects, Scope::Project("p1".into()), f.clone()),
             ["d"]
         );
+        assert_eq!(select(&notes, &projects, Scope::NoProject, f), ["g", "a"]);
     }
 
     #[test]
@@ -370,6 +377,7 @@ mod tests {
         );
         assert_eq!(counts.project("p1"), 1);
         assert_eq!(counts.project("gone"), 0);
+        assert_eq!(counts.no_project, 2);
         assert_eq!(counts.status(Status::New), 2);
         assert_eq!(counts.status(Status::Done), 1);
         assert_eq!(counts.label("идея"), 1, "duplicates on one note count once");

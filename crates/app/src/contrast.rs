@@ -22,13 +22,20 @@ fn tokens() -> HashMap<String, [f64; 3]> {
         .collect()
 }
 
-/// The label palette of `tag-color`.
+/// The label palette of `tag-color`: `root.tag-…` names or `#RRGGBB`.
 fn tag_colors() -> Vec<[f64; 3]> {
+    let t = tokens();
     let start = THEME.find("tag-color(").expect("tag-color in theme");
     let list = &THEME[start..];
     let list = &list[list.find('[').unwrap() + 1..list.find(']').unwrap()];
     list.split(',')
-        .map(|hex| rgb(hex.trim().trim_start_matches('#')))
+        .map(|item| {
+            let item = item.trim();
+            match item.strip_prefix("root.") {
+                Some(name) => *t.get(name).unwrap_or_else(|| panic!("{name} in theme")),
+                None => rgb(item.trim_start_matches('#')),
+            }
+        })
         .collect()
 }
 
@@ -71,6 +78,8 @@ fn text_is_readable_on_every_surface() {
         "selected-bg",
         "segment-selected-bg",
         "hover-bg",
+        "input-bg",
+        "code-bg",
         "card-red",
         "card-violet",
         "card-green",
@@ -84,12 +93,34 @@ fn text_is_readable_on_every_surface() {
         }
     };
 
-    for text in ["text", "text-secondary", "text-muted", "accent", "danger"] {
+    for text in ["text", "text-secondary", "accent", "danger", "ai-text"] {
         for surface in surfaces {
             check(text, c(text), surface, c(surface));
         }
     }
+    // Tertiary text (captions, meta) is never drawn on a selected segment
+    // or a pressed button: those show the primary text.
+    for surface in surfaces.iter().filter(|s| **s != "segment-selected-bg") {
+        check("text-muted", c("text-muted"), surface, c(surface));
+    }
     check("on-accent", c("on-accent"), "accent", c("accent"));
+
+    // Tinted blocks: a search match (accent at 20 %), the "ИИ" mark
+    // (accent at 7 %) and "Как починил" (green at 5 %), on cards and panels.
+    let accent = c("accent");
+    for surface in ["card-bg", "panel-bg", "window-bg", "selected-bg"] {
+        let bg = c(surface);
+        check(
+            "match-text",
+            c("match-text"),
+            surface,
+            blend(accent, 0.2, bg),
+        );
+        check("ai-text", c("ai-text"), surface, blend(accent, 0.07, bg));
+        let solution = blend(c("tag-green"), 0.05, bg);
+        check("tag-green", c("tag-green"), surface, solution);
+        check("text", c("text"), surface, solution);
+    }
 
     // Status and label badges: colored text on the same color at 14 %, on
     // any card or panel.
@@ -109,10 +140,14 @@ fn text_is_readable_on_every_surface() {
             .enumerate()
             .map(|(i, color)| (format!("tag-color({i})"), color)),
     );
+    // Badges sit on cards, panels and list rows, never on a selected segment.
+    // The same colors also stand as plain text: "как починил:" in the
+    // palette, the counts of the status segments, the sync state.
     for (name, tone) in &tones {
-        for surface in surfaces {
+        for surface in surfaces.iter().filter(|s| **s != "segment-selected-bg") {
             let badge = blend(*tone, alpha, c(surface));
             check(name, *tone, &format!("its badge on {surface}"), badge);
+            check(name, *tone, surface, c(surface));
         }
     }
 

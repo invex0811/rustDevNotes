@@ -5,8 +5,9 @@ use devnotes_core::ai_import::{AiImport, AiImportError};
 use devnotes_core::ai_text::plural_ru;
 use devnotes_core::labels::LabelNameError;
 use devnotes_core::project::ProjectNameError;
-use devnotes_core::timestamp::NoteDay;
-use devnotes_core::{Source, Status};
+use devnotes_core::timestamp::{NoteDay, note_day as note_day_of};
+use devnotes_core::{Source, Status, Timestamp};
+use time::UtcOffset;
 
 pub const ALL_NOTES: &str = "Все заметки";
 pub const INBOX: &str = "Входящие";
@@ -27,12 +28,7 @@ pub const NOTHING_FOUND_HINT: &str = "Попробуйте изменить за
 pub const EMPTY_REVIEW: &str = "Карточек на проверке нет";
 pub const EMPTY_REVIEW_HINT: &str = "Сюда попадают карточки из «Вставить от ИИ» и от Claude Code.";
 
-pub const CHANGED: &str = "изменено";
-pub const CREATED_BY_AI: &str = "создано ИИ";
 pub const DELETED: &str = "Удалено";
-
-pub const SOLUTION: &str = "Как починил";
-pub const FROM_AI: &str = "От ИИ";
 
 pub const COPIED: &str = "Текст скопирован";
 pub const COPY_FAILED: &str =
@@ -40,15 +36,104 @@ pub const COPY_FAILED: &str =
 pub const COPY_NOTHING_CHECKED: &str = "Отметьте хотя бы одну заметку.";
 pub const COPY_NO_NOTES: &str = "Здесь нет заметок.";
 pub const INSTRUCTION_FAILED: &str = "Не получилось скопировать инструкцию. Попробуйте ещё раз.";
-pub const CLIPBOARD_EMPTY: &str = "В буфере обмена нет текста.";
 
-/// Where a review card came from: "вставка от ИИ", "через Claude Code".
+/// Where a note came from, for the note screen: "Вручную",
+/// "Вставка ответа ИИ", "Claude Code (MCP)".
 pub fn source(source: Source) -> &'static str {
     match source {
-        Source::User => "",
-        Source::AiPaste => "вставка от ИИ",
-        Source::AiMcp => "через Claude Code",
+        Source::User => "Вручную",
+        Source::AiPaste => "Вставка ответа ИИ",
+        Source::AiMcp => "Claude Code (MCP)",
     }
+}
+
+/// The AI mark on cards; empty for the user's own notes.
+pub fn ai_mark(source: Source) -> &'static str {
+    match source {
+        Source::User => "",
+        Source::AiPaste => "ИИ · вставка ответа",
+        Source::AiMcp => "ИИ · Claude Code (MCP)",
+    }
+}
+
+/// The caption over the screen title: "ПРОЕКТ · RK", "ОБЗОР · ВСЕ ПРОЕКТЫ".
+pub fn screen_caption(kind: i32, prefix: &str, shared: bool) -> String {
+    match kind {
+        1 => "ВХОДЯЩИЕ · БЕЗ МЕТОК".to_owned(),
+        2 => "АРХИВ · СКРЫТЫЕ ЗАМЕТКИ".to_owned(),
+        3 => "ПРОВЕРКА · КАРТОЧКИ ОТ ИИ".to_owned(),
+        4 if shared => format!("ПРОЕКТ · {prefix} · ОБЩИЙ"),
+        4 => format!("ПРОЕКТ · {prefix}"),
+        5 => "ПРОЕКТ · НЕ ВЫБРАН".to_owned(),
+        _ => "ОБЗОР · ВСЕ ПРОЕКТЫ".to_owned(),
+    }
+}
+
+/// "235 заметок · 41 новое · 120 в работе · 74 готово".
+pub fn screen_summary(statuses: [usize; 3]) -> String {
+    let [new, wip, done] = statuses;
+    let total = new + wip + done;
+    let word = plural_ru(total, "заметка", "заметки", "заметок");
+    let new_word = plural_ru(new, "новая", "новые", "новых");
+    format!("{total} {word} · {new} {new_word} · {wip} в работе · {done} готово")
+}
+
+/// The strip above the grid: "Claude Code подготовил 3 карточки на
+/// проверку"; "ИИ подготовил…" when some came from a pasted answer.
+pub fn review_strip(count: usize, all_from_mcp: bool) -> String {
+    let who = if all_from_mcp { "Claude Code" } else { "ИИ" };
+    let word = plural_ru(count, "карточку", "карточки", "карточек");
+    format!(
+        "{who} подготовил {count} {word} на проверку. Пока вы их не примете, в проекте их не видно."
+    )
+}
+
+/// "3 карточки · 2 от Claude Code · 1 из вставки".
+pub fn review_summary(mcp: usize, paste: usize) -> String {
+    let total = mcp + paste;
+    let word = plural_ru(total, "карточка", "карточки", "карточек");
+    format!("{total} {word} · {mcp} от Claude Code · {paste} из вставки")
+}
+
+/// "Последняя карточка: 14:32", or that Claude Code has sent none yet.
+pub fn mcp_last_call(last: Option<Timestamp>, now: Timestamp, offset: UtcOffset) -> String {
+    match last {
+        Some(at) => format!("Последняя карточка: {}", card_time(at, now, offset)),
+        None => "Claude Code ещё не присылал карточек".to_owned(),
+    }
+}
+
+/// "RK-41", or "#41" for a note without a project.
+pub fn note_number(prefix: &str, number: usize) -> String {
+    if prefix.is_empty() {
+        format!("#{number}")
+    } else {
+        format!("{prefix}-{number}")
+    }
+}
+
+/// The time on a card: "14:32" today, otherwise "вчера", "12 ноя".
+pub fn card_time(moment: Timestamp, now: Timestamp, offset: UtcOffset) -> String {
+    match note_day_of(moment, now, offset) {
+        NoteDay::Today => {
+            let local = moment.datetime().to_offset(offset);
+            format!("{:02}:{:02}", local.hour(), local.minute())
+        }
+        day => note_day(day),
+    }
+}
+
+/// "12 ноя 2026, 14:32" for the note screen.
+pub fn full_time(moment: Timestamp, offset: UtcOffset) -> String {
+    let local = moment.datetime().to_offset(offset);
+    let month = MONTHS[usize::from(u8::from(local.month())) - 1];
+    format!(
+        "{} {month} {}, {:02}:{:02}",
+        local.day(),
+        local.year(),
+        local.hour(),
+        local.minute()
+    )
 }
 
 /// "ВЫБРАНО: 3 ЗАМЕТКИ".
@@ -111,6 +196,52 @@ const MONTHS: [&str; 12] = [
     "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
 ];
 
+// ---- the command palette ----
+
+pub const PALETTE_PLACEHOLDER: &str = "Найти заметку или команду…";
+pub const PALETTE_SCOPE: &str = "везде · все проекты";
+pub const PALETTE_HINT: &str = "↑↓ выбрать · Enter открыть · Tab действия с заметкой · Esc закрыть";
+pub const PALETTE_NESTED_HINT: &str = "↑↓ выбрать · Enter выбрать · Esc назад";
+pub const PALETTE_PROJECT_PLACEHOLDER: &str = "Название проекта…";
+pub const PALETTE_PROJECT_SCOPE: &str = "перейти к проекту";
+pub const PALETTE_ACTION_PLACEHOLDER: &str = "Что сделать с заметкой…";
+pub const PALETTE_STATUS_PLACEHOLDER: &str = "Статус…";
+pub const PALETTE_LABEL_PLACEHOLDER: &str = "Метка…";
+pub const PALETTE_COMMANDS: &str = "КОМАНДЫ";
+pub const PALETTE_PROJECTS: &str = "ПРОЕКТЫ";
+pub const PALETTE_ACTIONS: &str = "ДЕЙСТВИЯ С ЗАМЕТКОЙ";
+pub const PALETTE_STATUSES: &str = "СМЕНИТЬ СТАТУС";
+pub const PALETTE_LABELS: &str = "МЕТКИ";
+pub const PALETTE_CURRENT: &str = "сейчас";
+pub const PALETTE_LABEL_SET: &str = "уже есть · Enter уберёт";
+pub const PALETTE_ARCHIVED: &str = "в архиве";
+pub const ACTION_OPEN: &str = "Открыть";
+pub const ACTION_STATUS: &str = "Сменить статус…";
+pub const ACTION_LABEL: &str = "Добавить метку…";
+pub const ACTION_COPY_AI: &str = "Скопировать для ИИ";
+pub const ACTION_ARCHIVE: &str = "В архив";
+pub const ACTION_UNARCHIVE: &str = "Вернуть из архива";
+
+/// "НЕДАВНИЕ · 5".
+pub fn palette_recent(count: usize) -> String {
+    format!("НЕДАВНИЕ · {count}")
+}
+
+/// "ЗАМЕТКИ · 7", or "ЗАМЕТКИ · 20 ИЗ 34" when the list is cut.
+pub fn palette_found(shown: usize, total: usize) -> String {
+    if shown < total {
+        format!("ЗАМЕТКИ · {shown} ИЗ {total}")
+    } else {
+        format!("ЗАМЕТКИ · {total}")
+    }
+}
+
+/// "12 заметок".
+pub fn palette_count(count: usize) -> String {
+    let word = plural_ru(count, "заметка", "заметки", "заметок");
+    format!("{count} {word}")
+}
+
 pub fn status(status: Status) -> &'static str {
     match status {
         Status::New => "Новое",
@@ -151,11 +282,23 @@ pub fn project_error(error: ProjectNameError) -> &'static str {
 
 // ---- Google Sheet sync ----
 
-pub const SYNC_LOCAL: &str = "только на этом компьютере";
-pub const SYNC_DONE: &str = "синхронизировано";
-pub const SYNC_SAVING: &str = "сохраняю…";
-pub const SYNC_OFFLINE: &str = "нет сети, изменения сохранятся позже";
-pub const SYNC_ERROR: &str = "ошибка скрипта";
+pub const SYNC_LOCAL: &str = "Только на этом компьютере";
+pub const SYNC_DONE: &str = "Синхронизировано";
+pub const SYNC_SAVING: &str = "Сохраняю…";
+pub const SYNC_OFFLINE: &str = "Нет сети, изменения сохранятся позже";
+pub const SYNC_ERROR: &str = "Ошибка скрипта";
+/// The sync card's first line.
+pub const SYNC_TITLE_SHEET: &str = "Google Таблица";
+pub const SYNC_TITLE_LOCAL: &str = "Локально";
+
+/// "Синхронизировано · 2 мин": how long ago the last sync finished.
+pub fn synced_ago(minutes: u64) -> String {
+    match minutes {
+        0 => format!("{SYNC_DONE} · только что"),
+        1..=59 => format!("{SYNC_DONE} · {minutes} мин"),
+        _ => format!("{SYNC_DONE} · {} ч", minutes / 60),
+    }
+}
 
 pub const MCP_COMMAND_COPIED: &str =
     "Команда скопирована. Выполните её в терминале, где работает Claude Code.";

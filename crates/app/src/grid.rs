@@ -1,7 +1,7 @@
 //! Card content and the card layouts, computed in Rust: every card gets its
 //! lines, badges, exact height and position, so Slint only draws the cards
 //! that are on screen. Three layouts: the masonry grid, the board with one
-//! column per status, and the review grid.
+//! column per status, and the review cards.
 
 use devnotes_core::checklist::{BodyLine, parse_body};
 use devnotes_core::labels::{Label, label_color};
@@ -9,11 +9,16 @@ use devnotes_core::{LabelColor, Note, Status};
 
 use crate::text::{FontKind, TextMeasure};
 
-pub const COLUMN_MIN: f32 = 240.0;
-pub const COLUMN_MAX: f32 = 320.0;
-pub const GAP: f32 = 14.0;
+/// Grid: at most three columns, each at least this wide.
+pub const COLUMN_MIN: f32 = 260.0;
+pub const MAX_COLUMNS: usize = 3;
+pub const GAP: f32 = 16.0;
 
 pub const PADDING: f32 = 16.0;
+/// The top row: status, number and time (grid), number and the AI mark
+/// (board), the AI mark and "в проект" (review).
+pub const META_HEIGHT: f32 = 20.0;
+const META_GAP: f32 = 10.0;
 pub const TITLE_SIZE: f32 = 15.0;
 pub const TITLE_STEP: f32 = 20.0;
 pub const BODY_SIZE: f32 = 14.0;
@@ -22,45 +27,56 @@ pub const ITEM_STEP: f32 = 22.0;
 pub const CHECKBOX: f32 = 16.0;
 pub const CHECKBOX_GAP: f32 = 8.0;
 pub const BODY_MAX_LINES: usize = 4;
-pub const BADGE_HEIGHT: f32 = 24.0;
+/// The checklist progress row: a bar and "2/4".
+pub const PROGRESS_HEIGHT: f32 = 14.0;
+pub const BADGE_HEIGHT: f32 = 22.0;
 pub const BADGE_GAP: f32 = 6.0;
 pub const BADGE_FONT: f32 = 12.0;
-pub const STATUS_PAD: f32 = 10.0;
-pub const STATUS_DOT: f32 = 6.0;
-pub const LABEL_PAD: f32 = 8.0;
-pub const FOOTER_SIZE: f32 = 12.0;
-pub const FOOTER_HEIGHT: f32 = 16.0;
-pub const PIN_SPACE: f32 = 24.0;
-pub const SOLUTION_PAD_X: f32 = 12.0;
-pub const SOLUTION_PAD_Y: f32 = 8.0;
-pub const SOLUTION_MAX_LINES: usize = 3;
-pub const BUTTONS_HEIGHT: f32 = 40.0;
-const TITLE_BODY_GAP: f32 = 8.0;
+const LABEL_PAD: f32 = 8.0;
+/// "ИИ · Claude Code (MCP)": icon, gap and mono text.
+pub const AI_FONT: f32 = 11.0;
+const AI_PAD: f32 = 7.0;
+const AI_ICON: f32 = 12.0 + 5.0;
+/// "Как починил" in the grid: a caption over the text on a green tint.
+pub const SOLUTION_PAD: f32 = 10.0;
+pub const SOLUTION_CAPTION: f32 = 16.0;
+const SOLUTION_CAPTION_GAP: f32 = 2.0;
+pub const SOLUTION_SIZE: f32 = 13.0;
+pub const SOLUTION_STEP: f32 = 18.0;
+const SOLUTION_MAX_LINES: usize = 3;
+/// "↳ как починил" on the board: monospace, without a box.
+pub const BOARD_SOLUTION_SIZE: f32 = 12.0;
+const BOARD_SOLUTION_LINES: usize = 2;
+pub const BUTTONS_HEIGHT: f32 = 32.0;
+const TITLE_BODY_GAP: f32 = 6.0;
 const SECTION_GAP: f32 = 12.0;
-const BUTTONS_GAP: f32 = 16.0;
+const BUTTONS_GAP: f32 = 14.0;
 const TITLE_MAX_LINES: usize = 12;
+const COMPACT_TITLE_LINES: usize = 4;
 
 /// Board: gap between columns, padding inside a column, the status header
 /// above the cards, the gap between cards and the "Перетащите сюда" zone.
 pub const BOARD_GAP: f32 = 16.0;
-pub const BOARD_PAD: f32 = 12.0;
+pub const BOARD_PAD: f32 = 10.0;
 pub const BOARD_HEADER: f32 = 48.0;
 pub const BOARD_CARD_GAP: f32 = 10.0;
 pub const BOARD_DROP: f32 = 88.0;
 
-/// Review cards are wider: up to three columns of at least this width.
-pub const REVIEW_COLUMN_MIN: f32 = 280.0;
+/// Review cards: up to two columns beside the "Вставить ответ ИИ" panel.
+pub const REVIEW_COLUMN_MIN: f32 = 300.0;
+const REVIEW_MAX_COLUMNS: usize = 2;
 
 /// Which kind of card is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CardStyle {
-    /// Title, text, solution, status and labels, "Проект · дата".
+    /// Status, number and time; title, text, checklist progress, "Как
+    /// починил", labels and the AI mark.
     Grid,
-    /// Compact: title, solution, labels with the date on the right. The
-    /// column tells the status.
+    /// Compact: number and AI mark, title, "↳ как починил" when done,
+    /// labels. The column tells the status.
     Board,
-    /// "От ИИ" and labels on top, title, text, source line, "Принять" and
-    /// "Удалить".
+    /// The AI mark and "в проект", title, text, labels and "Отклонить",
+    /// "Изменить", "Принять".
     Review,
 }
 
@@ -76,9 +92,8 @@ pub enum PreviewLine {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeKind {
-    Status(Status),
     Label(LabelColor),
-    /// "От ИИ" on review cards.
+    /// "ИИ · Claude Code (MCP)" among the labels of a grid card.
     Ai,
 }
 
@@ -94,24 +109,29 @@ pub struct Badge {
 /// Everything a card shows, laid out for one width.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardContent {
+    /// "RK-41" (grid and board).
+    pub number: String,
+    /// "14:32", "вчера", "5 дек" (grid).
+    pub time: String,
+    /// The AI mark in the top row (board and review); empty otherwise.
+    pub meta_mark: String,
     pub title_lines: Vec<String>,
     /// The note has no title; the card shows a muted placeholder.
     pub title_placeholder: bool,
     pub title_y: f32,
     pub body: Vec<PreviewLine>,
     pub body_y: f32,
-    /// "Как починил: …", wrapped; empty when there is no solution.
+    /// Ticked and all checklist items, for the progress row; (0, 0) hides it.
+    pub progress: (usize, usize),
+    pub progress_y: f32,
+    /// The solution, wrapped; empty when there is none to show.
     pub solution_lines: Vec<String>,
     pub solution_y: f32,
     pub solution_height: f32,
     /// Badge positions relative to the badges block.
     pub badges: Vec<Badge>,
     pub badges_y: f32,
-    pub footer: String,
-    pub footer_y: f32,
-    /// The footer is the date at the right end of the labels row (board).
-    pub footer_right: bool,
-    /// Top of the "Принять" / "Удалить" row (review only).
+    /// Top of the "Отклонить" / "Изменить" / "Принять" row (review only).
     pub buttons_y: f32,
     pub height: f32,
 }
@@ -142,15 +162,13 @@ pub struct CardInput<'a> {
     pub note: &'a Note,
     pub labels: &'a [Label],
     pub style: CardStyle,
-    pub status_text: &'a str,
     pub untitled_text: &'a str,
-    /// "Как починил".
-    pub solution_text: &'a str,
-    /// "От ИИ".
-    pub ai_text: &'a str,
-    /// "Платформер · сегодня" in the grid, the date alone on the board,
-    /// "Платформер · вставка от ИИ · сегодня" on review cards.
-    pub footer: String,
+    /// "RK-41".
+    pub number: String,
+    /// "14:32", "вчера".
+    pub time: String,
+    /// "ИИ · Claude Code (MCP)"; empty for the user's own notes.
+    pub ai_mark: &'a str,
 }
 
 pub fn measure_card(m: &TextMeasure, input: &CardInput<'_>, width: f32) -> CardContent {
@@ -159,41 +177,9 @@ pub fn measure_card(m: &TextMeasure, input: &CardInput<'_>, width: f32) -> CardC
     let inner = (width - 2.0 * PADDING).max(40.0);
     let mut y = PADDING;
 
-    let mut items = Vec::with_capacity(2 + note.labels.len());
-    match style {
-        CardStyle::Grid => items.push((BadgeKind::Status(note.status), input.status_text)),
-        CardStyle::Review => items.push((BadgeKind::Ai, input.ai_text)),
-        CardStyle::Board => {}
-    }
-    for name in &note.labels {
-        items.push((BadgeKind::Label(label_color(input.labels, name)), name));
-    }
+    // Top row.
+    y += META_HEIGHT + META_GAP;
 
-    let footer_width = |text: &str| m.width(FontKind::Mono, FOOTER_SIZE, text).ceil();
-    let date_width = if style == CardStyle::Board {
-        footer_width(&input.footer).min(inner / 2.0)
-    } else {
-        0.0
-    };
-    let badges_width = if style == CardStyle::Board {
-        (inner - date_width - 2.0 * BADGE_GAP).max(40.0)
-    } else {
-        inner
-    };
-    let (badges, badges_height) = place_badges(m, &items, badges_width);
-
-    // Review cards start with their badges.
-    let mut badges_y = 0.0;
-    if style == CardStyle::Review {
-        badges_y = y;
-        y += badges_height + SECTION_GAP;
-    }
-
-    let title_width = if note.pinned {
-        inner - PIN_SPACE
-    } else {
-        inner
-    };
     let title_placeholder = note.title.trim().is_empty();
     let title_text = if title_placeholder {
         input.untitled_text
@@ -204,8 +190,12 @@ pub fn measure_card(m: &TextMeasure, input: &CardInput<'_>, width: f32) -> CardC
         FontKind::TextSemiBold,
         TITLE_SIZE,
         title_text,
-        title_width,
-        TITLE_MAX_LINES,
+        inner,
+        if style == CardStyle::Grid {
+            TITLE_MAX_LINES
+        } else {
+            COMPACT_TITLE_LINES
+        },
     );
     let title_y = y;
     y += title_lines.len() as f32 * TITLE_STEP;
@@ -222,73 +212,120 @@ pub fn measure_card(m: &TextMeasure, input: &CardInput<'_>, width: f32) -> CardC
         y += body.iter().map(line_step).sum::<f32>();
     }
 
+    let progress = if style == CardStyle::Grid {
+        checklist_progress(&note.body)
+    } else {
+        (0, 0)
+    };
+    let mut progress_y = y;
+    if progress.1 > 0 {
+        y += 10.0;
+        progress_y = y;
+        y += PROGRESS_HEIGHT;
+    }
+
     let solution = note.solution.trim();
-    let (solution_lines, solution_y, solution_height) =
-        if solution.is_empty() || style == CardStyle::Review {
-            (Vec::new(), y, 0.0)
-        } else {
-            y += SECTION_GAP;
-            let lines = m.wrap(
+    let mut solution_lines = Vec::new();
+    let mut solution_y = y;
+    let mut solution_height = 0.0;
+    match style {
+        CardStyle::Grid if !solution.is_empty() => {
+            solution_lines = m.wrap(
                 FontKind::Text,
-                BODY_SIZE,
-                &format!("{}: {solution}", input.solution_text),
-                inner - 2.0 * SOLUTION_PAD_X,
+                SOLUTION_SIZE,
+                solution,
+                inner - 2.0 * SOLUTION_PAD,
                 SOLUTION_MAX_LINES,
             );
-            let height = lines.len() as f32 * BODY_STEP + 2.0 * SOLUTION_PAD_Y;
-            let top = y;
-            y += height;
-            (lines, top, height)
+            solution_height = 2.0 * SOLUTION_PAD
+                + SOLUTION_CAPTION
+                + SOLUTION_CAPTION_GAP
+                + solution_lines.len() as f32 * SOLUTION_STEP;
+        }
+        CardStyle::Board if !solution.is_empty() && note.status == Status::Done => {
+            solution_lines = m.wrap(
+                FontKind::Mono,
+                BOARD_SOLUTION_SIZE,
+                &format!("↳ {solution}"),
+                inner,
+                BOARD_SOLUTION_LINES,
+            );
+            solution_height = solution_lines.len() as f32 * SOLUTION_STEP;
+        }
+        _ => {}
+    }
+    if solution_height > 0.0 {
+        y += if style == CardStyle::Board {
+            6.0
+        } else {
+            SECTION_GAP
         };
+        solution_y = y;
+        y += solution_height;
+    }
 
-    let footer_text = if style == CardStyle::Board {
-        input.footer.clone()
-    } else {
-        m.single_line(FontKind::Mono, FOOTER_SIZE, &input.footer, inner)
-    };
-    let (footer_y, buttons_y) = match style {
-        CardStyle::Grid => {
-            y += SECTION_GAP;
-            badges_y = y;
-            y += badges_height + SECTION_GAP;
-            let footer_y = y;
-            y += FOOTER_HEIGHT;
-            (footer_y, 0.0)
-        }
-        CardStyle::Board => {
-            y += SECTION_GAP;
-            badges_y = y;
-            y += badges_height;
-            (badges_y + (BADGE_HEIGHT - FOOTER_HEIGHT) / 2.0, 0.0)
-        }
-        CardStyle::Review => {
-            y += SECTION_GAP;
-            let footer_y = y;
-            y += FOOTER_HEIGHT + BUTTONS_GAP;
-            let buttons_y = y;
-            y += BUTTONS_HEIGHT;
-            (footer_y, buttons_y)
-        }
-    };
+    let mut items: Vec<(BadgeKind, &str)> = note
+        .labels
+        .iter()
+        .map(|name| {
+            (
+                BadgeKind::Label(label_color(input.labels, name)),
+                name.as_str(),
+            )
+        })
+        .collect();
+    if style == CardStyle::Grid && !input.ai_mark.is_empty() {
+        items.push((BadgeKind::Ai, input.ai_mark));
+    }
+    let (badges, badges_height) = place_badges(m, &items, inner);
+    let mut badges_y = y;
+    if !badges.is_empty() {
+        y += SECTION_GAP;
+        badges_y = y;
+        y += badges_height;
+    }
+
+    let mut buttons_y = 0.0;
+    if style == CardStyle::Review {
+        y += BUTTONS_GAP;
+        buttons_y = y;
+        y += BUTTONS_HEIGHT;
+    }
     y += PADDING;
 
     CardContent {
+        number: input.number.clone(),
+        time: input.time.clone(),
+        meta_mark: if style == CardStyle::Grid {
+            String::new()
+        } else {
+            input.ai_mark.to_owned()
+        },
         title_lines,
         title_placeholder,
         title_y,
         body,
         body_y,
+        progress,
+        progress_y,
         solution_lines,
         solution_y,
         solution_height,
         badges,
         badges_y,
-        footer: footer_text,
-        footer_y,
-        footer_right: style == CardStyle::Board,
         buttons_y,
         height: y.ceil(),
     }
+}
+
+/// Ticked and all checklist items of a body.
+pub fn checklist_progress(body: &str) -> (usize, usize) {
+    parse_body(body)
+        .iter()
+        .fold((0, 0), |(done, all), line| match line {
+            BodyLine::Item { checked, .. } => (done + usize::from(*checked), all + 1),
+            BodyLine::Text { .. } => (done, all),
+        })
 }
 
 /// Up to four lines of the body. Plain text wraps; with a checklist every
@@ -338,29 +375,41 @@ pub fn preview_lines(m: &TextMeasure, body: &str, width: f32) -> Vec<PreviewLine
         .collect()
 }
 
+/// Width of a label badge and its text, cut to `max`.
+fn label_badge(m: &TextMeasure, text: &str, max: f32) -> (String, f32) {
+    // Labels are drawn in Inter Medium; Regular plus a little slack.
+    let w = (m.width(FontKind::Text, BADGE_FONT, text) * 1.04 + 2.0 * LABEL_PAD).ceil();
+    if w > max {
+        let cut = m.ellipsize(
+            FontKind::Text,
+            BADGE_FONT,
+            text,
+            max - 2.0 * LABEL_PAD - 4.0,
+        );
+        (cut, max)
+    } else {
+        (text.to_owned(), w)
+    }
+}
+
+/// Width of an AI mark ("ИИ · вставка ответа").
+pub fn ai_mark_width(m: &TextMeasure, text: &str) -> f32 {
+    (m.width(FontKind::Mono, AI_FONT, text) + AI_ICON + 2.0 * AI_PAD).ceil()
+}
+
 /// Badges in order, wrapping onto new rows. Returns them and the height of
 /// the block.
 fn place_badges(m: &TextMeasure, items: &[(BadgeKind, &str)], width: f32) -> (Vec<Badge>, f32) {
+    if items.is_empty() {
+        return (Vec::new(), 0.0);
+    }
     let max = width.max(40.0);
     let mut badges = Vec::with_capacity(items.len());
     let (mut x, mut y) = (0.0_f32, 0.0_f32);
     for &(kind, text) in items {
-        let text_width = m.width(FontKind::Mono, BADGE_FONT, text);
         let (text, w) = match kind {
-            BadgeKind::Status(_) => (
-                text.to_owned(),
-                (text_width + 2.0 * STATUS_PAD + STATUS_DOT + 6.0 + 2.0).ceil(),
-            ),
-            BadgeKind::Ai => (text.to_owned(), (text_width + 2.0 * LABEL_PAD + 2.0).ceil()),
-            BadgeKind::Label(_) => {
-                let w = (text_width + 2.0 * LABEL_PAD).ceil();
-                if w > max {
-                    let cut = m.ellipsize(FontKind::Mono, BADGE_FONT, text, max - 2.0 * LABEL_PAD);
-                    (cut, max)
-                } else {
-                    (text.to_owned(), w)
-                }
-            }
+            BadgeKind::Ai => (text.to_owned(), ai_mark_width(m, text).min(max)),
+            BadgeKind::Label(_) => label_badge(m, text, max),
         };
         if x > 0.0 && x + w > width {
             x = 0.0;
@@ -378,24 +427,22 @@ fn place_badges(m: &TextMeasure, items: &[(BadgeKind, &str)], width: f32) -> (Ve
     (badges, y + BADGE_HEIGHT)
 }
 
-/// Number of columns and their width for the available grid width.
-pub fn columns(width: f32) -> (usize, f32) {
-    if width <= COLUMN_MIN {
-        return (1, width.clamp(1.0, COLUMN_MAX));
-    }
-    let mut count = ((width + GAP) / (COLUMN_MAX + GAP)).ceil().max(1.0) as usize;
-    let column_width = |n: usize| (width - GAP * (n as f32 - 1.0)) / n as f32;
-    while count > 1 && column_width(count) < COLUMN_MIN {
-        count -= 1;
-    }
-    (count, column_width(count).min(COLUMN_MAX))
-}
-
-/// Review cards: up to three columns that fill the width.
-pub fn review_columns(width: f32) -> (usize, f32) {
-    let count = (((width + GAP) / (REVIEW_COLUMN_MIN + GAP)).floor() as usize).clamp(1, 3);
+/// Columns of `min` width or more, at most `max` of them, filling `width`.
+fn fill_columns(width: f32, min: f32, max: usize) -> (usize, f32) {
+    let count = (((width + GAP) / (min + GAP)).floor() as usize).clamp(1, max);
     let column_width = (width - GAP * (count as f32 - 1.0)) / count as f32;
     (count, column_width.max(1.0))
+}
+
+/// Number of grid columns and their width: three on a wide window, fewer
+/// on a narrow one.
+pub fn columns(width: f32) -> (usize, f32) {
+    fill_columns(width, COLUMN_MIN, MAX_COLUMNS)
+}
+
+/// Review cards: up to two columns that fill the width.
+pub fn review_columns(width: f32) -> (usize, f32) {
+    fill_columns(width, REVIEW_COLUMN_MIN, REVIEW_MAX_COLUMNS)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -511,33 +558,34 @@ mod tests {
     use devnotes_core::labels::all_labels;
 
     #[test]
-    fn column_count_keeps_width_in_range() {
+    fn grid_has_at_most_three_columns_that_fill_the_width() {
         for width in [250.0, 500.0, 760.0, 1000.0, 1200.0, 1400.0, 2600.0] {
             let (n, w) = columns(width);
-            assert!((COLUMN_MIN..=COLUMN_MAX).contains(&w), "{width}: {n} x {w}");
-            assert!(n as f32 * w + (n as f32 - 1.0) * GAP <= width + 0.01);
+            assert!(n <= MAX_COLUMNS);
+            assert!(n == 1 || w >= COLUMN_MIN, "{width}: {n} x {w}");
+            assert!((n as f32 * w + (n as f32 - 1.0) * GAP - width).abs() < 0.01);
         }
-        assert_eq!(columns(1136.0).0, 4, "mockup width gives four columns");
+        assert_eq!(columns(980.0).0, 3, "1280 px window gives three columns");
+        assert_eq!(columns(2200.0).0, 3);
+        assert_eq!(columns(600.0).0, 2);
         assert_eq!(columns(100.0), (1, 100.0));
     }
 
     #[test]
-    fn review_uses_up_to_three_wide_columns() {
-        assert_eq!(review_columns(1136.0).0, 3);
-        assert_eq!(review_columns(600.0).0, 2);
+    fn review_uses_up_to_two_columns() {
+        assert_eq!(review_columns(1136.0).0, 2);
+        assert_eq!(review_columns(500.0).0, 1);
         assert_eq!(review_columns(200.0), (1, 200.0));
-        let (n, w) = review_columns(1136.0);
-        assert!((n as f32 * w + (n as f32 - 1.0) * GAP - 1136.0).abs() < 0.01);
     }
 
     #[test]
     fn masonry_fills_shortest_column_first() {
         let (p, total) = masonry(&[100.0, 50.0, 30.0, 10.0], 2, 200.0);
         assert_eq!(p[0], Placement { x: 0.0, y: 0.0 });
-        assert_eq!(p[1], Placement { x: 214.0, y: 0.0 });
-        assert_eq!(p[2], Placement { x: 214.0, y: 64.0 });
-        assert_eq!(p[3], Placement { x: 214.0, y: 108.0 });
-        assert_eq!(total, 118.0_f32.max(100.0));
+        assert_eq!(p[1], Placement { x: 216.0, y: 0.0 });
+        assert_eq!(p[2], Placement { x: 216.0, y: 66.0 });
+        assert_eq!(p[3], Placement { x: 216.0, y: 112.0 });
+        assert_eq!(total, 122.0);
     }
 
     #[test]
@@ -545,7 +593,7 @@ mod tests {
         let (placements, columns, total) = board([&[100.0, 50.0], &[], &[80.0]], 932.0);
         let (column_width, card_width) = board_widths(932.0);
         assert_eq!(column_width, 300.0);
-        assert_eq!(card_width, 276.0);
+        assert_eq!(card_width, 280.0);
         assert_eq!(
             placements,
             [
@@ -592,7 +640,7 @@ mod tests {
         n
     }
 
-    fn measure_as(note: &Note, style: CardStyle, width: f32) -> CardContent {
+    fn measure_as(note: &Note, style: CardStyle, width: f32, ai_mark: &str) -> CardContent {
         let m = TextMeasure::new();
         let labels = all_labels(&[]);
         measure_card(
@@ -601,25 +649,24 @@ mod tests {
                 note,
                 labels: &labels,
                 style,
-                status_text: "Новое",
                 untitled_text: "Без названия",
-                solution_text: "Как починил",
-                ai_text: "От ИИ",
-                footer: "Без проекта · сегодня".into(),
+                number: "RK-41".into(),
+                time: "14:32".into(),
+                ai_mark,
             },
             width,
         )
     }
 
     fn measure(note: &Note, width: f32) -> CardContent {
-        measure_as(note, CardStyle::Grid, width)
+        measure_as(note, CardStyle::Grid, width, "")
     }
 
     #[test]
     fn card_height_grows_with_content_and_caps_body() {
-        let short = measure(&note("Короткий", ""), 272.0);
-        let with_body = measure(&note("Короткий", "Одна строка текста"), 272.0);
-        let long_body = measure(&note("Короткий", &"длинный текст ".repeat(200)), 272.0);
+        let short = measure(&note("Короткий", ""), 300.0);
+        let with_body = measure(&note("Короткий", "Одна строка текста"), 300.0);
+        let long_body = measure(&note("Короткий", &"длинный текст ".repeat(200)), 300.0);
         assert!(short.body.is_empty());
         assert_eq!(with_body.body.len(), 1);
         assert_eq!(long_body.body.len(), BODY_MAX_LINES);
@@ -628,14 +675,21 @@ mod tests {
             long_body.height - short.height,
             TITLE_BODY_GAP + BODY_STEP * BODY_MAX_LINES as f32
         );
+        assert_eq!(short.title_y, PADDING + META_HEIGHT + META_GAP);
     }
 
     #[test]
-    fn checklist_preview_keeps_line_numbers() {
-        let card = measure(&note("Список", "Купить:\n\n[ ] молоко\n[x] хлеб"), 272.0);
+    fn checklist_preview_keeps_line_numbers_and_counts_progress() {
+        let card = measure(
+            &note(
+                "Список",
+                "Купить:\n\n[ ] молоко\n[x] хлеб\n[ ] сыр\n[ ] чай",
+            ),
+            300.0,
+        );
         assert_eq!(
-            card.body,
-            vec![
+            card.body[..3],
+            [
                 PreviewLine::Text("Купить:".into()),
                 PreviewLine::Item {
                     text: "молоко".into(),
@@ -650,6 +704,13 @@ mod tests {
             ]
         );
         assert_eq!(card.body_line_tops()[0], card.body_y);
+        // Progress counts every item, also those cut from the preview.
+        assert_eq!(card.progress, (1, 4));
+        assert!(card.progress_y > card.body_y);
+        assert_eq!(
+            measure(&note("Без списка", "текст"), 300.0).progress,
+            (0, 0)
+        );
     }
 
     #[test]
@@ -661,15 +722,34 @@ mod tests {
         for badge in &card.badges {
             assert!(badge.x + badge.width <= 260.0 - 2.0 * PADDING + 0.5);
         }
-        assert!(matches!(
-            card.badges[0].kind,
-            BadgeKind::Status(Status::New)
-        ));
+    }
+
+    #[test]
+    fn grid_card_puts_the_ai_mark_after_the_labels() {
+        let card = measure_as(
+            &note("Меню", ""),
+            CardStyle::Grid,
+            300.0,
+            "ИИ · вставка ответа",
+        );
+        assert_eq!(card.badges.last().map(|b| b.kind), Some(BadgeKind::Ai));
+        assert!(card.meta_mark.is_empty());
+        let no_labels = {
+            let mut n = note("Меню", "");
+            n.labels.clear();
+            measure(&n, 300.0)
+        };
+        assert!(no_labels.badges.is_empty());
+        assert_eq!(
+            no_labels.height,
+            no_labels.title_y + TITLE_STEP + PADDING,
+            "no empty badge row"
+        );
     }
 
     #[test]
     fn untitled_note_uses_placeholder() {
-        let card = measure(&note("  ", ""), 272.0);
+        let card = measure(&note("  ", ""), 300.0);
         assert!(card.title_placeholder);
         assert_eq!(card.title_lines, ["Без названия"]);
     }
@@ -677,10 +757,10 @@ mod tests {
     #[test]
     fn solution_shows_under_the_text_with_its_caption() {
         let mut n = note("Утечка", "Текст");
-        let without = measure(&n, 272.0);
+        let without = measure(&n, 300.0);
         n.solution = "Отписка от событий при уничтожении объекта".into();
-        let with = measure(&n, 272.0);
-        assert!(with.solution_lines[0].starts_with("Как починил: "));
+        let with = measure(&n, 300.0);
+        assert!(!with.solution_lines.is_empty());
         assert!(with.solution_y > with.body_y);
         assert!(with.badges_y > with.solution_y + with.solution_height);
         assert_eq!(
@@ -688,30 +768,38 @@ mod tests {
             SECTION_GAP + with.solution_height
         );
         n.solution = "длинное решение ".repeat(100);
-        assert_eq!(measure(&n, 272.0).solution_lines.len(), SOLUTION_MAX_LINES);
+        assert_eq!(measure(&n, 300.0).solution_lines.len(), SOLUTION_MAX_LINES);
     }
 
     #[test]
-    fn board_card_has_no_text_or_status_and_puts_the_date_beside_labels() {
-        let card = measure_as(&note("Меню", "Текст заметки"), CardStyle::Board, 276.0);
+    fn board_card_is_compact_and_shows_the_solution_only_when_done() {
+        let mut n = note("Меню", "Текст заметки");
+        n.solution = "Поправил отступ".into();
+        let card = measure_as(&n, CardStyle::Board, 280.0, "ИИ · вставка ответа");
         assert!(card.body.is_empty());
+        assert!(card.solution_lines.is_empty());
+        assert_eq!(card.meta_mark, "ИИ · вставка ответа");
         assert!(
             card.badges
                 .iter()
                 .all(|b| matches!(b.kind, BadgeKind::Label(_)))
         );
-        assert!(card.footer_right);
-        assert!(card.footer_y > card.badges_y && card.footer_y < card.badges_y + BADGE_HEIGHT);
         assert_eq!(card.height, card.badges_y + BADGE_HEIGHT + PADDING);
+        n.status = Status::Done;
+        let done = measure_as(&n, CardStyle::Board, 280.0, "");
+        assert!(done.solution_lines[0].starts_with("↳ Поправил"));
     }
 
     #[test]
-    fn review_card_starts_with_ai_badge_and_ends_with_buttons() {
-        let card = measure_as(&note("Меню", "Текст заметки"), CardStyle::Review, 360.0);
-        assert_eq!(card.badges[0].kind, BadgeKind::Ai);
-        assert_eq!(card.badges_y, PADDING);
-        assert!(card.title_y > card.badges_y);
-        assert!(card.buttons_y > card.footer_y);
+    fn review_card_ends_with_buttons() {
+        let card = measure_as(
+            &note("Меню", "Текст заметки"),
+            CardStyle::Review,
+            360.0,
+            "ИИ · Claude Code (MCP)",
+        );
+        assert_eq!(card.meta_mark, "ИИ · Claude Code (MCP)");
+        assert!(card.buttons_y > card.badges_y);
         assert_eq!(card.height, card.buttons_y + BUTTONS_HEIGHT + PADDING);
     }
 }

@@ -33,6 +33,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 use time::{Date, UtcOffset};
 
 mod about;
+mod commands;
 mod share;
 mod sync;
 
@@ -41,7 +42,7 @@ use crate::strings;
 use crate::text::{FontKind, TextMeasure};
 use crate::{
     AppState, AppWindow, BadgeData, BoardColumnData, CardData, ChecklistItem, ChipItem, CopyItem,
-    DialogLabel, LabelItem, PasteItem, PreviewLineData, ProjectItem,
+    DialogLabel, LabelItem, NoteListItem, PreviewLineData, ProjectItem,
 };
 
 /// Text edits in the note dialog are written after this pause in typing.
@@ -122,6 +123,8 @@ pub struct App {
     /// Lowercased search text, parallel to `notes`.
     haystacks: Vec<String>,
     by_id: HashMap<String, usize>,
+    /// "RK-41" for every note, recounted on each refresh.
+    numbers: HashMap<String, String>,
     custom_labels: Vec<CustomLabel>,
     labels: Vec<Label>,
     projects: Vec<Project>,
@@ -189,6 +192,10 @@ pub struct App {
     sync_state: SyncState,
     /// The last error the sync reported, for the settings dialog.
     sync_error: String,
+    /// When the sync last finished, for "Синхронизировано · 2 мин".
+    synced_at: Option<Instant>,
+    /// The minutes the sync card shows now.
+    sync_age_shown: Option<u64>,
     /// When the window last asked for a pull on getting focus.
     last_focus_pull: Option<Instant>,
     /// The key made for a spreadsheet not connected yet. It stays until
@@ -196,6 +203,12 @@ pub struct App {
     new_key: Option<String>,
     /// How often the sync reads the spreadsheet on its own (shared projects).
     poll_every: Option<Duration>,
+
+    /// The command palette, while it is open.
+    palette: Option<commands::Palette>,
+    palette_timer: Timer,
+    /// The notes opened last, newest first (kept in `settings.json`).
+    recent: Vec<String>,
 }
 
 impl App {
@@ -206,6 +219,7 @@ impl App {
         data_dir: PathBuf,
         credentials: Option<Credentials>,
         board: bool,
+        recent: Vec<String>,
     ) -> anyhow::Result<Rc<RefCell<App>>> {
         let notes = store.load_notes()?;
         let custom_labels = store.load_labels()?;
@@ -241,6 +255,7 @@ impl App {
             notes,
             haystacks,
             by_id,
+            numbers: HashMap::new(),
             custom_labels,
             labels,
             projects,
@@ -285,9 +300,14 @@ impl App {
             engine: None,
             sync_state: SyncState::Synced,
             sync_error: String::new(),
+            synced_at: None,
+            sync_age_shown: None,
             last_focus_pull: None,
             new_key: None,
             poll_every: None,
+            palette: None,
+            palette_timer: Timer::default(),
+            recent,
         };
         let app = Rc::new_cyclic(|this| {
             let mut app = app;
@@ -298,6 +318,7 @@ impl App {
         sync::install(ui, &app);
         share::install(ui, &app);
         about::install(ui, &app);
+        commands::install(ui, &app);
         {
             let mut a = app.borrow_mut();
             a.set_quick_hint(None);
@@ -379,6 +400,7 @@ impl App {
             self.sync_external();
         }
         self.update_poll();
+        self.tick_sync_age();
     }
 
     /// Picks up what `devnotes.exe mcp` (or another copy of the program)
@@ -533,9 +555,11 @@ impl App {
     // ---- view: selection, layout, visible cards, sidebar ----
 
     fn refresh(&mut self) {
+        self.numbers = note_numbers(&self.notes, &self.projects);
         self.select();
         self.relayout();
         self.sync_sidebar();
+        self.fill_note_list();
     }
 
     fn select(&mut self) {
@@ -654,7 +678,12 @@ impl App {
             style,
             epoch: self.epoch,
         };
-        let fresh = self.cards.get(&note.id).is_some_and(|c| c.key == key);
+        let number = self.numbers.get(&note.id).map_or("", String::as_str);
+        // A note moved to another project renumbers the rest of both.
+        let fresh = self
+            .cards
+            .get(&note.id)
+            .is_some_and(|c| c.key == key && c.content.number == number);
         if !fresh {
             let content = grid::measure_card(
                 &self.measure,
@@ -662,11 +691,10 @@ impl App {
                     note,
                     labels: &self.labels,
                     style,
-                    status_text: strings::status(note.status),
                     untitled_text: strings::UNTITLED,
-                    solution_text: strings::SOLUTION,
-                    ai_text: strings::FROM_AI,
-                    footer: card_footer(note, style, &self.projects, self.offset),
+                    number: number.to_owned(),
+                    time: strings::card_time(note.updated_at, Timestamp::now(), self.offset),
+                    ai_mark: strings::ai_mark(note.source),
                 },
                 width,
             );
@@ -837,14 +865,10 @@ impl App {
                 x: b.x,
                 y: b.y,
                 width: b.width,
-                status: match b.kind {
-                    BadgeKind::Status(s) => status_index(s),
-                    BadgeKind::Label(_) => -1,
-                    BadgeKind::Ai => -2,
-                },
+                ai: b.kind == BadgeKind::Ai,
                 color: match b.kind {
                     BadgeKind::Label(c) => label_color_index(c),
-                    BadgeKind::Status(_) | BadgeKind::Ai => 0,
+                    BadgeKind::Ai => 0,
                 },
             })
             .collect();
@@ -864,6 +888,11 @@ impl App {
             height: content.height,
             color: note_color_index(note.color),
             pinned: note.pinned,
+            number: content.number.as_str().into(),
+            time: content.time.as_str().into(),
+            meta_mark: content.meta_mark.as_str().into(),
+            project: project_name(note, &self.projects).into(),
+            status_text: strings::status(note.status).into(),
             title_y: content.title_y,
             title_lines: string_model(&content.title_lines),
             title_placeholder: content.title_placeholder,
@@ -875,12 +904,12 @@ impl App {
             body_lines: ModelRc::new(VecModel::from(body)),
             badges: ModelRc::new(VecModel::from(badges)),
             badges_y: content.badges_y,
+            progress_done: content.progress.0 as i32,
+            progress_total: content.progress.1 as i32,
+            progress_y: content.progress_y,
             solution_lines: string_model(&content.solution_lines),
             solution_y: content.solution_y,
             solution_height: content.solution_height,
-            footer: content.footer.as_str().into(),
-            footer_y: content.footer_y,
-            footer_right: content.footer_right,
             buttons_y: content.buttons_y,
         }
     }
@@ -895,6 +924,7 @@ impl App {
             Scope::Inbox => (1, "", strings::INBOX.to_owned()),
             Scope::Archive => (2, "", strings::ARCHIVE.to_owned()),
             Scope::Review => (3, "", strings::REVIEW.to_owned()),
+            Scope::NoProject => (5, "", strings::NO_PROJECT.to_owned()),
             Scope::Project(id) => (
                 4,
                 id.as_str(),
@@ -918,6 +948,7 @@ impl App {
         state.set_count_inbox(counts.inbox as i32);
         state.set_count_archive(counts.archive as i32);
         state.set_count_review(counts.review as i32);
+        state.set_count_no_project(counts.no_project as i32);
         state.set_status_counts(ModelRc::new(VecModel::from(
             counts
                 .statuses
@@ -925,6 +956,20 @@ impl App {
                 .map(|&c| c as i32)
                 .collect::<Vec<_>>(),
         )));
+        let project = match &self.scope {
+            Scope::Project(id) => self.projects.iter().find(|p| &p.id == id),
+            _ => None,
+        };
+        state.set_screen_caption(
+            strings::screen_caption(
+                kind,
+                &project.map(|p| project_prefix(&p.name)).unwrap_or_default(),
+                project.is_some_and(is_shared),
+            )
+            .into(),
+        );
+        state.set_screen_summary(strings::screen_summary(counts.statuses).into());
+        self.sync_review_texts();
         state.set_filter_status(self.filters.status.map_or(-1, status_index));
         state.set_filter_label(self.filters.label.clone().unwrap_or_default().into());
 
@@ -937,13 +982,15 @@ impl App {
         let active = active_projects(&self.projects);
         let projects: Vec<ProjectItem> = active
             .iter()
-            .map(|p| ProjectItem {
+            .enumerate()
+            .map(|(place, p)| ProjectItem {
                 id: p.id.as_str().into(),
                 name: p.name.as_str().into(),
                 count: counts.project(&p.id) as i32,
                 shared: is_shared(p),
                 unavailable: unavailable.contains(&p.id),
                 initial: initial(&p.name).into(),
+                color: project_color(place),
             })
             .collect();
         if projects != self.sidebar_projects {
@@ -989,6 +1036,44 @@ impl App {
         state.set_quick_project_id(self.quick_project.clone().unwrap_or_default().into());
     }
 
+    /// The review strip above the grid, the summary of "На проверку" and
+    /// when Claude Code last sent a card.
+    fn sync_review_texts(&self) {
+        let Some(ui) = self.ui() else { return };
+        let state = ui.global::<AppState>();
+        let active = active_project_ids(&self.projects);
+        let (mut mcp, mut paste) = (0, 0);
+        for note in self
+            .notes
+            .iter()
+            .filter(|n| n.review_pending && is_listed(n, &active))
+        {
+            if note.source == Source::AiMcp {
+                mcp += 1;
+            } else {
+                paste += 1;
+            }
+        }
+        let strip = if mcp + paste == 0 || self.scope == Scope::Review {
+            String::new()
+        } else {
+            strings::review_strip(mcp + paste, paste == 0)
+        };
+        state.set_review_strip(strip.into());
+        state.set_review_summary(strings::review_summary(mcp, paste).into());
+        let last = self
+            .notes
+            .iter()
+            .filter(|n| n.source == Source::AiMcp)
+            .map(|n| n.created_at)
+            .max();
+        let now = Timestamp::now();
+        state.set_mcp_last_call(strings::mcp_last_call(last, now, self.offset).into());
+        state.set_mcp_active(last.is_some_and(|at| {
+            note_day(at, now, self.offset) == devnotes_core::timestamp::NoteDay::Today
+        }));
+    }
+
     fn scroll_to_top(&self) {
         if let Some(ui) = self.ui() {
             let state = ui.global::<AppState>();
@@ -999,11 +1084,14 @@ impl App {
     // ---- callbacks: sidebar, search, grid ----
 
     fn select_scope(&mut self, kind: i32, project_id: &str) {
+        // Another area of the sidebar leaves the open note.
+        self.leave_note();
         self.scope = match kind {
             1 => Scope::Inbox,
             2 => Scope::Archive,
             3 => Scope::Review,
             4 => Scope::Project(project_id.to_owned()),
+            5 => Scope::NoProject,
             _ => Scope::All,
         };
         // "В проект" follows the open project.
@@ -1069,6 +1157,22 @@ impl App {
 
     // ---- quick input ----
 
+    /// "+ Новая" and Ctrl+N: the grid's quick input, switching to the grid
+    /// first. From "Архив" and "На проверку" it goes to all notes.
+    fn new_note(&mut self) {
+        self.leave_note();
+        if matches!(self.scope, Scope::Archive | Scope::Review) {
+            self.select_scope(0, "");
+        }
+        if self.board {
+            self.set_board(false);
+        }
+        if let Some(ui) = self.ui() {
+            let state = ui.global::<AppState>();
+            state.set_quick_focus_token(state.get_quick_focus_token().wrapping_add(1));
+        }
+    }
+
     fn set_quick_hint(&self, label: Option<&str>) {
         let Some(ui) = self.ui() else { return };
         let state = ui.global::<AppState>();
@@ -1127,9 +1231,85 @@ impl App {
         };
         self.flush_dialog(false);
         self.dialog = Some(self.notes[index].id.clone());
+        crate::palette::remember(&mut self.recent, id, commands::MAX_RECENT);
         self.fill_dialog(true);
+        self.fill_note_list();
         if let Some(ui) = self.ui() {
             ui.global::<AppState>().set_dialog_open(true);
+        }
+    }
+
+    /// The notes of the current view beside the open note.
+    fn fill_note_list(&self) {
+        let Some(open) = self.dialog.as_deref() else {
+            return;
+        };
+        let Some(ui) = self.ui() else { return };
+        let now = Timestamp::now();
+        let mut open_at = -1;
+        let items: Vec<NoteListItem> = self
+            .shown
+            .iter()
+            .enumerate()
+            .map(|(place, &i)| {
+                let note = &self.notes[i];
+                if note.id == open {
+                    open_at = place as i32;
+                }
+                let number = self.numbers.get(&note.id).map_or("", String::as_str);
+                let time = strings::card_time(note.updated_at, now, self.offset);
+                NoteListItem {
+                    id: note.id.as_str().into(),
+                    title: note_title(note).into(),
+                    untitled: note.title.trim().is_empty(),
+                    status: status_index(note.status),
+                    meta: format!("{number} · {time} · {}", project_name(note, &self.projects))
+                        .into(),
+                }
+            })
+            .collect();
+        let state = ui.global::<AppState>();
+        state.set_note_list(ModelRc::new(VecModel::from(items)));
+        state.set_note_list_index(open_at);
+    }
+
+    /// Goes back from the open note to the cards, if a note is open.
+    fn leave_note(&mut self) {
+        if self.dialog.is_some() {
+            self.close_dialog();
+        }
+    }
+
+    fn dialog_set_status(&mut self, index: i32) {
+        let status = usize::try_from(index)
+            .ok()
+            .and_then(|i| Status::ALL.get(i).copied());
+        if let Some(status) = status {
+            self.dialog_change(NoteEdit::Status(status));
+        }
+    }
+
+    /// "Скопировать для ИИ" on the note screen: this note alone.
+    fn dialog_copy_ai(&mut self) {
+        self.flush_dialog(false);
+        if let Some(index) = self.dialog_index() {
+            self.copy_note_for_ai(index);
+        }
+    }
+
+    /// One note as text for an AI, into the clipboard.
+    fn copy_note_for_ai(&mut self, index: usize) {
+        let note = &self.notes[index];
+        let text = build_ai_text(&[AiTextItem {
+            note,
+            project_name: project_name(note, &self.projects),
+        }]);
+        match set_clipboard(&text) {
+            Ok(()) => self.show_toast(strings::COPIED, Vec::new()),
+            Err(err) => {
+                tracing::error!("clipboard write failed: {err}");
+                self.show_toast(strings::COPY_FAILED, Vec::new());
+            }
         }
     }
 
@@ -1196,7 +1376,7 @@ impl App {
             .collect();
         state.set_dialog_all_labels(ModelRc::new(VecModel::from(all)));
         self.fill_checklist(index);
-        self.fill_dialog_footer(index);
+        self.fill_dialog_facts(index);
     }
 
     fn fill_checklist(&self, index: usize) {
@@ -1220,16 +1400,16 @@ impl App {
             .set_dialog_checklist(ModelRc::new(VecModel::from(items)));
     }
 
-    fn fill_dialog_footer(&self, index: usize) {
+    /// The number, source and dates of the open note.
+    fn fill_dialog_facts(&self, index: usize) {
         let Some(ui) = self.ui() else { return };
+        let state = ui.global::<AppState>();
         let note = &self.notes[index];
-        let day = note_day(note.updated_at, Timestamp::now(), self.offset);
-        let mut footer = format!("{} {}", strings::CHANGED, strings::note_day(day));
-        if note.source != Source::User {
-            footer.push_str(" · ");
-            footer.push_str(strings::CREATED_BY_AI);
-        }
-        ui.global::<AppState>().set_dialog_footer(footer.into());
+        let number = self.numbers.get(&note.id).map_or("", String::as_str);
+        state.set_dialog_number(number.into());
+        state.set_dialog_source(strings::source(note.source).into());
+        state.set_dialog_created(strings::full_time(note.created_at, self.offset).into());
+        state.set_dialog_updated(strings::full_time(note.updated_at, self.offset).into());
     }
 
     /// A text edit in the dialog: applied at once, written after a pause.
@@ -1270,7 +1450,7 @@ impl App {
         self.dialog_base = None;
         if let Some(index) = self.dialog_index() {
             self.persist(index);
-            self.fill_dialog_footer(index);
+            self.fill_dialog_facts(index);
         }
         if redraw {
             self.refresh();
@@ -1416,6 +1596,11 @@ impl App {
     }
 
     fn set_board(&mut self, board: bool) {
+        self.leave_note();
+        // "На проверку" has its own cards: the switch goes to all notes.
+        if self.scope == Scope::Review {
+            self.select_scope(0, "");
+        }
         if self.board != board {
             self.board = board;
             self.refresh();
@@ -1431,6 +1616,23 @@ impl App {
         if let Some(status) = status {
             self.change_note(id, NoteEdit::Status(status));
         }
+    }
+
+    /// "+" in a board column: an untitled note with that status, opened.
+    fn board_add(&mut self, column: i32) {
+        let Some(status) = usize::try_from(column)
+            .ok()
+            .and_then(|i| Status::ALL.get(i).copied())
+        else {
+            return;
+        };
+        let now = Timestamp::now();
+        let mut note = Note::new_user("", self.quick_project.clone(), Vec::new(), now);
+        note.apply(NoteEdit::Status(status), now);
+        let id = note.id.clone();
+        self.add_note(note);
+        self.refresh();
+        self.open_note(&id);
     }
 
     // ---- selection ----
@@ -1613,22 +1815,6 @@ impl App {
 
     // ---- "Вставить от ИИ" ----
 
-    fn open_paste_dialog(&mut self) {
-        self.paste = None;
-        self.paste_project = match &self.scope {
-            Scope::Project(id) => Some(id.clone()),
-            _ => None,
-        };
-        if let Some(ui) = self.ui() {
-            let state = ui.global::<AppState>();
-            state.set_paste_text(SharedString::new());
-            state.set_paste_instruction_copied(false);
-            state.set_paste_project_id(self.paste_project.clone().unwrap_or_default().into());
-            state.set_paste_dialog_open(true);
-        }
-        self.fill_paste();
-    }
-
     fn paste_edited(&mut self, text: &str) {
         self.paste = (!text.trim().is_empty()).then(|| parse_ai_import(text, &self.labels));
         self.fill_paste();
@@ -1647,46 +1833,16 @@ impl App {
     fn fill_paste(&self) {
         let Some(ui) = self.ui() else { return };
         let state = ui.global::<AppState>();
-        let (title, items, notices, error, count) = match &self.paste {
-            None => (String::new(), Vec::new(), Vec::new(), "", 0),
-            Some(Err(err)) => (
-                String::new(),
-                Vec::new(),
-                Vec::new(),
-                strings::import_error(*err),
-                0,
-            ),
+        let (title, notices, error, count) = match &self.paste {
+            None => (String::new(), Vec::new(), "", 0),
+            Some(Err(err)) => (String::new(), Vec::new(), strings::import_error(*err), 0),
             Some(Ok(import)) => {
-                let items: Vec<PasteItem> = import
-                    .notes
-                    .iter()
-                    .map(|card| PasteItem {
-                        title: card.title.as_str().into(),
-                        labels: ModelRc::new(VecModel::from(
-                            card.labels
-                                .iter()
-                                .map(|name| {
-                                    let color = match find_label(&self.labels, name) {
-                                        Some(label) => label.color,
-                                        None => self.new_label_color(name, import),
-                                    };
-                                    DialogLabel {
-                                        name: name.as_str().into(),
-                                        color: label_color_index(color),
-                                        active: true,
-                                    }
-                                })
-                                .collect::<Vec<_>>(),
-                        )),
-                    })
-                    .collect();
                 let notices: Vec<SharedString> = strings::paste_notices(import)
                     .into_iter()
                     .map(SharedString::from)
                     .collect();
                 (
                     strings::recognised(import.notes.len()),
-                    items,
                     notices,
                     "",
                     import.notes.len(),
@@ -1694,26 +1850,9 @@ impl App {
             }
         };
         state.set_paste_title(title.into());
-        state.set_paste_items(ModelRc::new(VecModel::from(items)));
         state.set_paste_notices(ModelRc::new(VecModel::from(notices)));
         state.set_paste_error(error.into());
         state.set_paste_count(count as i32);
-    }
-
-    fn paste_from_clipboard(&mut self) {
-        match get_clipboard() {
-            Ok(text) if !text.trim().is_empty() => {
-                if let Some(ui) = self.ui() {
-                    ui.global::<AppState>().set_paste_text(text.as_str().into());
-                }
-                self.paste_edited(&text);
-            }
-            Ok(_) => self.show_toast(strings::CLIPBOARD_EMPTY, Vec::new()),
-            Err(err) => {
-                tracing::warn!("clipboard read failed: {err}");
-                self.show_toast(strings::CLIPBOARD_EMPTY, Vec::new());
-            }
-        }
     }
 
     fn paste_copy_instruction(&mut self) {
@@ -1728,19 +1867,16 @@ impl App {
         }
     }
 
+    /// The project the pasted cards will go to.
     fn paste_select_project(&mut self, id: &str) {
         self.paste_project = (!id.is_empty()).then(|| id.to_owned());
-        if let Some(ui) = self.ui() {
-            ui.global::<AppState>().set_paste_project_id(id.into());
-        }
     }
 
-    fn close_paste_dialog(&mut self) {
+    /// Empties the paste field after its cards were added.
+    fn reset_paste(&mut self) {
         self.paste = None;
         if let Some(ui) = self.ui() {
-            let state = ui.global::<AppState>();
-            state.set_paste_dialog_open(false);
-            state.set_paste_text(SharedString::new());
+            ui.global::<AppState>().set_paste_text(SharedString::new());
         }
         self.fill_paste();
     }
@@ -1783,7 +1919,7 @@ impl App {
             self.by_id.insert(note.id.clone(), index);
             self.notes.push(note);
         }
-        self.close_paste_dialog();
+        self.reset_paste();
         if labels_added {
             self.labels = all_labels(&self.custom_labels);
             self.epoch += 1;
@@ -1973,11 +2109,27 @@ impl App {
         state.set_project_dialog_editing(project.is_some());
         state.set_project_dialog_name(project.map(|p| p.name.as_str()).unwrap_or("").into());
         state.set_project_dialog_error(SharedString::new());
+        // "Поделиться": the user's own project, with a spreadsheet connected.
+        state.set_project_dialog_can_share(
+            self.credentials.is_some()
+                && project.is_some_and(|p| !p.removed && p.role == devnotes_core::Role::Owner),
+        );
         state.set_project_dialog_open(true);
         self.project_dialog = Some(match project {
             Some(p) => ProjectDialog::Edit(p.id.clone()),
             None => ProjectDialog::New,
         });
+    }
+
+    /// "Поделиться" in the project dialog: opens that project and its
+    /// share dialog.
+    fn project_dialog_share(&mut self) {
+        let Some(ProjectDialog::Edit(id)) = self.project_dialog.take() else {
+            return;
+        };
+        self.close_project_dialog();
+        self.select_scope(4, &id);
+        self.open_share();
     }
 
     fn close_project_dialog(&mut self) {
@@ -2103,6 +2255,7 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     on!(on_edit_label, |a, name| a.open_label_dialog(Some(&name)));
 
     on!(on_search_edited, |a, text| a.search(&text));
+    on!(on_new_note, |a| a.new_note());
 
     on!(on_quick_edited, |a, text| a.quick_edited(&text));
     on_change!(on_quick_submit, |a| a.quick_submit());
@@ -2148,17 +2301,24 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         }
     });
     on!(on_dialog_close, |a| a.close_dialog());
+    on_change!(on_dialog_set_status, |a, index| a.dialog_set_status(index));
+    on!(on_dialog_copy_ai, |a| a.dialog_copy_ai());
 
     on_change!(on_toast_undo_clicked, |a| a.undo());
 
     on!(on_set_board, |a, board| a.set_board(board));
     on_change!(on_board_drop, |a, id, column| a.board_drop(&id, column));
+    on_change!(on_board_add, |a, column| a.board_add(column));
 
     on!(on_toggle_select, |a, id| a.toggle_select(&id));
     on!(on_clear_selection, |a| a.clear_selection());
     on_change!(on_archive_selected, |a| a.archive_selected());
     on_change!(on_delete_selected, |a| a.delete_selected());
 
+    on_change!(on_review_set_project, |a, id, project| a.change_note(
+        &id,
+        NoteEdit::Project((!project.is_empty()).then(|| project.to_string()))
+    ));
     on_change!(on_accept_note, |a, id| a.change_note(&id, NoteEdit::Accept));
     on_change!(on_delete_note, |a, id| a.delete_notes(vec![id.into()]));
     on_change!(on_accept_all, |a| a.accept_all());
@@ -2171,13 +2331,9 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     on!(on_copy_confirm, |a| a.copy_confirm());
     on!(on_copy_cancel, |a| a.close_copy_dialog());
 
-    on!(on_open_paste_dialog, |a| a.open_paste_dialog());
     on!(on_paste_edited, |a, text| a.paste_edited(&text));
-    on!(on_paste_from_clipboard, |a| a.paste_from_clipboard());
     on!(on_paste_copy_instruction, |a| a.paste_copy_instruction());
-    on!(on_paste_select_project, |a, id| a.paste_select_project(&id));
     on_change!(on_paste_submit, |a| a.paste_submit());
-    on!(on_paste_cancel, |a| a.close_paste_dialog());
 
     on_change!(on_label_dialog_save, |a| a.save_label());
     on_change!(on_label_dialog_delete, |a| a.delete_label());
@@ -2186,6 +2342,7 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     on_change!(on_project_dialog_save, |a| a.save_project());
     on_change!(on_project_dialog_remove, |a| a.remove_project());
     on!(on_project_dialog_cancel, |a| a.close_project_dialog());
+    on!(on_project_dialog_share, |a| a.project_dialog_share());
 }
 
 /// The note open in the dialog changed in the other process while the user
@@ -2211,6 +2368,15 @@ fn merge_dialog_edits(fresh: &Note, typed: &Note, base: Option<&Note>) -> Note {
     merged
 }
 
+/// The color of a project's square in the sidebar, an index into the label
+/// palette, by the project's place in the list: neighbours never share a
+/// color. Not stored.
+fn project_color(place: usize) -> i32 {
+    // Blue, violet, amber, teal, pink, green, red, gray (LabelColor order).
+    const ORDER: [i32; 8] = [2, 0, 3, 7, 6, 4, 1, 5];
+    ORDER[place % ORDER.len()]
+}
+
 /// The first letter or digit of a name, upper-cased: "мой сайт" → "М".
 fn initial(name: &str) -> String {
     name.chars()
@@ -2231,21 +2397,49 @@ fn project_name<'a>(note: &Note, projects: &'a [Project]) -> &'a str {
         .map_or(strings::NO_PROJECT, |p| p.name.as_str())
 }
 
-/// "Платформер · сегодня" in the grid, "сегодня" on the board and
-/// "Платформер · вставка от ИИ · сегодня" (the day it was created) on review
-/// cards.
-fn card_footer(note: &Note, style: CardStyle, projects: &[Project], offset: UtcOffset) -> String {
-    let day = |at| strings::note_day(note_day(at, Timestamp::now(), offset));
-    let project = project_name(note, projects);
-    match style {
-        CardStyle::Grid => format!("{project} · {}", day(note.updated_at)),
-        CardStyle::Board => day(note.updated_at),
-        CardStyle::Review => [project, strings::source(note.source), &day(note.created_at)]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · "),
+/// The prefix of a project's note numbers: the first letters of the first
+/// two words ("Rogue Keep" → "RK"), or the first two letters of a single
+/// word ("Платформер" → "ПЛ").
+fn project_prefix(name: &str) -> String {
+    let words: Vec<&str> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let letters: String = match words.as_slice() {
+        [] => String::new(),
+        [word] => word.chars().take(2).collect(),
+        [first, second, ..] => first
+            .chars()
+            .take(1)
+            .chain(second.chars().take(1))
+            .collect(),
+    };
+    letters.to_uppercase()
+}
+
+/// Display numbers: each note's place among its project's notes by the
+/// time it was created, "RK-41". Deleted notes keep their places, so
+/// deleting one does not renumber the others. Not stored anywhere.
+fn note_numbers(notes: &[Note], projects: &[Project]) -> HashMap<String, String> {
+    let mut groups: HashMap<Option<&str>, Vec<&Note>> = HashMap::new();
+    for note in notes {
+        groups
+            .entry(note.project_id.as_deref())
+            .or_default()
+            .push(note);
     }
+    let mut numbers = HashMap::with_capacity(notes.len());
+    for (project, mut group) in groups {
+        let prefix = project
+            .and_then(|id| projects.iter().find(|p| p.id == id))
+            .map(|p| project_prefix(&p.name))
+            .unwrap_or_default();
+        group.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        for (place, note) in group.into_iter().enumerate() {
+            numbers.insert(note.id.clone(), strings::note_number(&prefix, place + 1));
+        }
+    }
+    numbers
 }
 
 fn note_title(note: &Note) -> &str {
@@ -2257,10 +2451,6 @@ fn note_title(note: &Note) -> &str {
 
 fn set_clipboard(text: &str) -> Result<(), arboard::Error> {
     arboard::Clipboard::new()?.set_text(text)
-}
-
-fn get_clipboard() -> Result<String, arboard::Error> {
-    arboard::Clipboard::new()?.get_text()
 }
 
 fn string_model(lines: &[String]) -> ModelRc<SharedString> {
@@ -2303,6 +2493,42 @@ mod tests {
         assert_eq!(initial("3D-движок"), "3");
         assert_eq!(initial("★"), "★");
         assert_eq!(initial(""), "");
+    }
+
+    #[test]
+    fn number_prefix_takes_two_words_or_two_letters() {
+        assert_eq!(project_prefix("Rogue Keep"), "RK");
+        assert_eq!(project_prefix("Платформер"), "ПЛ");
+        assert_eq!(project_prefix("сайт студии 2026"), "СС");
+        assert_eq!(project_prefix("«Игра»"), "ИГ");
+        assert_eq!(project_prefix("★"), "");
+    }
+
+    #[test]
+    fn notes_are_numbered_per_project_by_creation_time() {
+        let project = new_local_project("Rogue Keep".into(), &[], at("2026-01-01T00:00:00Z"));
+        let note = |title: &str, project_id: Option<&str>, created: &str| {
+            Note::new_user(
+                title,
+                project_id.map(str::to_owned),
+                Vec::new(),
+                at(created),
+            )
+        };
+        let mut deleted = note("b", Some(&project.id), "2026-01-02T00:00:00Z");
+        deleted.deleted = true;
+        let notes = vec![
+            note("c", Some(&project.id), "2026-01-03T00:00:00Z"),
+            deleted,
+            note("a", Some(&project.id), "2026-01-01T00:00:00Z"),
+            note("loose", None, "2026-01-05T00:00:00Z"),
+        ];
+        let numbers = note_numbers(&notes, std::slice::from_ref(&project));
+        assert_eq!(numbers[&notes[2].id], "RK-1");
+        // A deleted note keeps its place: the next one stays RK-3.
+        assert_eq!(numbers[&notes[1].id], "RK-2");
+        assert_eq!(numbers[&notes[0].id], "RK-3");
+        assert_eq!(numbers[&notes[3].id], "#1");
     }
 
     #[test]

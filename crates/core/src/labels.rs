@@ -35,7 +35,7 @@ pub const BUILTIN_LABELS: &[BuiltinLabel] = &[
     },
     BuiltinLabel {
         name: FIX,
-        color: LabelColor::Blue,
+        color: LabelColor::Green,
         aliases: &["fix"],
     },
 ];

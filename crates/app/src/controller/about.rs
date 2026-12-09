@@ -27,7 +27,15 @@ pub(super) fn install(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     state.set_app_version(env!("CARGO_PKG_VERSION").into());
     state.set_data_path(data.display().to_string().into());
     state.set_mcp_command(current_mcp_command(&data).into());
+    state.set_font_licenses(FONT_LICENSES.join("\n\n").into());
 }
+
+/// The OFL notices of the fonts embedded into the binary, shown in
+/// "О программе" as the license asks.
+const FONT_LICENSES: [&str; 2] = [
+    include_str!("../../assets/fonts/OFL-Inter.txt"),
+    include_str!("../../assets/fonts/OFL-JetBrainsMono.txt"),
+];
 
 /// The command for this exe and data folder; the data folder is passed
 /// only when it is not the usual one.

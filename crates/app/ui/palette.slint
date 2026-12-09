@@ -1,0 +1,500 @@
+// The command palette (Ctrl K): find a note in every project or run a
+// command. The lists and the keys' meaning come from Rust; rows are placed
+// at the `y` Rust gives them.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { AppState, PaletteRow } from "state.slint";
+import { EditKeys, Icon, Kbd, StatusIcon } from "components.slint";
+
+// The window-wide shortcuts of the command registry. Slint reports F5 as a
+// private-use character; Rust knows it by name.
+export global Hotkeys {
+    public function run(event: KeyEvent) -> bool {
+        AppState.key-command(event.text == Key.F5 ? "F5" : event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt)
+    }
+}
+
+// Icons of the palette, numbered as in `palette::icon` in Rust.
+global PaletteIcons {
+    public pure function get(index: int) -> image {
+        [
+            Icons.plus,
+            Icons.bug,
+            Icons.layout-grid,
+            Icons.square-kanban,
+            Icons.folder,
+            Icons.sparkles,
+            Icons.copy,
+            Icons.clipboard-paste,
+            Icons.refresh-cw,
+            Icons.archive,
+            Icons.user-plus,
+            Icons.settings,
+            Icons.search,
+            Icons.arrow-right,
+            Icons.tag,
+            Icons.inbox,
+        ][index]
+    }
+}
+
+// One line of text with the found part marked: accent background at 20 %
+// and a lighter text.
+component MarkedText inherits HorizontalLayout {
+    in property <string> before;
+    in property <string> hit;
+    in property <string> after;
+    in property <length> size: Theme.font-size-body;
+    in property <int> weight: 400;
+    in property <color> tone: Theme.text;
+
+    spacing: 0;
+    Text {
+        text: root.before;
+        overflow: elide;
+        vertical-alignment: center;
+        font-size: root.size;
+        font-weight: root.weight;
+        color: root.tone;
+    }
+    // As tall as the text, whatever the row's height.
+    if root.hit != "": VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        Rectangle {
+            width: hit-text.preferred-width;
+            height: hit-text.preferred-height + 2px;
+            border-radius: 3px;
+            background: Theme.match-bg;
+            hit-text := Text {
+                text: root.hit;
+                vertical-alignment: center;
+                font-size: root.size;
+                font-weight: root.weight;
+                color: Theme.match-text;
+            }
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.after;
+        overflow: elide;
+        vertical-alignment: center;
+        font-size: root.size;
+        font-weight: root.weight;
+        color: root.tone;
+    }
+}
+
+component PaletteRowView inherits Rectangle {
+    in property <PaletteRow> data;
+    in property <bool> selected;
+    callback activate();
+    callback actions();
+
+    accessible-role: list-item;
+    accessible-label: root.data.before + root.data.hit + root.data.after;
+    accessible-description: root.data.meta;
+    accessible-action-default => { root.activate(); }
+
+    // Group caption: "ЗАМЕТКИ · 7".
+    if root.data.kind == 0: Text {
+        x: 18px;
+        y: 0;
+        width: root.width - 36px;
+        height: root.height - 4px;
+        text: root.data.before;
+        vertical-alignment: bottom;
+        font-family: Theme.font-mono;
+        font-size: Theme.font-size-caption;
+        letter-spacing: Theme.caption-letter-spacing;
+        color: Theme.text-muted;
+    }
+
+    if root.data.kind != 0: Rectangle {
+        x: 6px;
+        y: 1px;
+        width: root.width - 12px;
+        height: root.height - 2px;
+        border-radius: Theme.radius-control;
+        background: root.selected ? Theme.selected-bg : touch.has-hover ? Theme.hover-bg : transparent;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.activate(); }
+        }
+
+        // The selected row's left edge.
+        if root.selected: Rectangle {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            width: 2px;
+            height: min(parent.height - 16px, 22px);
+            border-radius: 1px;
+            background: Theme.accent;
+        }
+
+        // A note: status, title, "RK-41 · Проект · Метка · Статус" and
+        // the line of "Как починил" that matched.
+        if root.data.kind == 1: Rectangle {
+            StatusIcon {
+                x: 12px;
+                y: 13px;
+                status: root.data.status;
+            }
+            MarkedText {
+                x: 34px;
+                y: 6px;
+                width: parent.width - 34px - (root.selected ? actions-button.width + 12px : 12px);
+                height: 22px;
+                before: root.data.before;
+                hit: root.data.hit;
+                after: root.data.after;
+                weight: 500;
+                tone: root.data.untitled ? Theme.text-muted : Theme.text;
+            }
+            Text {
+                x: 34px;
+                y: 29px;
+                width: parent.width - 46px;
+                height: 16px;
+                text: root.data.meta;
+                overflow: elide;
+                vertical-alignment: center;
+                font-family: Theme.font-mono;
+                font-size: Theme.font-size-caption;
+                color: Theme.text-muted;
+            }
+            if root.data.has-solution: HorizontalLayout {
+                x: 34px;
+                y: 49px;
+                width: parent.width - 46px;
+                height: 18px;
+                spacing: 0;
+                Text {
+                    text: @tr("как починил: ");
+                    vertical-alignment: center;
+                    font-size: Theme.font-size-mono;
+                    color: Theme.status-done;
+                }
+                MarkedText {
+                    horizontal-stretch: 1;
+                    before: root.data.solution-before;
+                    hit: root.data.solution-hit;
+                    after: root.data.solution-after;
+                    size: Theme.font-size-mono;
+                    tone: Theme.text-secondary;
+                }
+            }
+            // Tab, or a click here: what can be done with the note.
+            actions-button := Rectangle {
+                x: parent.width - self.width - 10px;
+                y: 7px;
+                width: actions-row.preferred-width + 8px;
+                height: 22px;
+                visible: root.selected;
+                border-radius: 5px;
+                background: actions-touch.has-hover ? Theme.pressed-bg : transparent;
+                property <color> tone: actions-touch.has-hover ? Theme.text-secondary : Theme.text-muted;
+                accessible-role: button;
+                accessible-label: @tr("Действия с заметкой");
+                accessible-action-default => { root.actions(); }
+                actions-touch := TouchArea {
+                    enabled: root.selected;
+                    mouse-cursor: pointer;
+                    clicked => { root.actions(); }
+                }
+                actions-row := HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    spacing: 6px;
+                    Text {
+                        text: @tr("действия");
+                        vertical-alignment: center;
+                        font-size: Theme.font-size-caption;
+                        color: actions-button.tone;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Kbd { text: "Tab"; tone: actions-button.tone; }
+                    }
+                }
+            }
+        }
+
+        // A command, project, action, status or label.
+        if root.data.kind == 2: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                width: 16px;
+                if root.data.icon < 0: StatusIcon {
+                    status: -1 - root.data.icon;
+                }
+                if root.data.icon >= 0 && root.data.color >= 0: Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 3px;
+                    background: Theme.tag-color(root.data.color);
+                }
+                if root.data.icon >= 0 && root.data.color < 0: Icon {
+                    source: PaletteIcons.get(root.data.icon);
+                    tint: root.selected ? Theme.text : Theme.text-secondary;
+                }
+            }
+            MarkedText {
+                horizontal-stretch: 1;
+                before: root.data.before;
+                hit: root.data.hit;
+                after: root.data.after;
+            }
+            if root.data.meta != "": Text {
+                text: root.data.meta;
+                vertical-alignment: center;
+                font-family: Theme.font-mono;
+                font-size: Theme.font-size-caption;
+                color: Theme.text-muted;
+            }
+            if root.data.keys != "": VerticalLayout {
+                alignment: center;
+                Kbd { text: root.data.keys; }
+            }
+            if root.data.nested: VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.arrow-right;
+                    width: 14px;
+                    height: 14px;
+                    tint: Theme.text-muted;
+                }
+            }
+        }
+    }
+}
+
+export component CommandPalette inherits Rectangle {
+    property <length> input-height: 58px;
+    property <length> footer-height: 38px;
+    property <length> empty-height: 72px;
+    property <bool> empty: AppState.palette-rows.length == 0;
+    property <length> list-room: root.height - Theme.palette-top - 40px - root.input-height - root.footer-height - 2px;
+    property <length> list-height: root.empty ? root.empty-height : max(60px, min(AppState.palette-height, root.list-room));
+
+    background: Theme.backdrop;
+    accessible-role: none;
+
+    init => { input.focus(); }
+
+    // A click beside the palette closes it.
+    TouchArea {
+        clicked => { AppState.palette-close(); }
+    }
+
+    property <int> index: AppState.palette-index;
+    changed index => { root.reveal(); }
+    property <int> token: AppState.palette-token;
+    changed token => {
+        sv.content-y = 0;
+        root.reveal();
+    }
+
+    // Keeps the selected row in sight, with its group caption when it is
+    // the first of the group.
+    function reveal() {
+        if (root.index < 0 || root.index >= AppState.palette-rows.length) {
+            return;
+        }
+        let row = AppState.palette-rows[root.index];
+        let top = root.index > 0 && AppState.palette-rows[root.index - 1].kind == 0 ? AppState.palette-rows[root.index - 1].y : row.y;
+        if (top < -sv.content-y) {
+            sv.content-y = -(top <= 6px + 30px ? 0 : top);
+        } else if (row.y + row.height > -sv.content-y + sv.visible-height) {
+            sv.content-y = -(row.y + row.height + 6px - sv.visible-height);
+        }
+    }
+
+    panel := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: Theme.palette-top;
+        width: min(Theme.palette-width, root.width - 48px);
+        height: root.input-height + 1px + root.list-height + 1px + root.footer-height;
+        background: Theme.card-bg;
+        border-radius: Theme.radius-palette;
+        border-width: 1px;
+        border-color: Theme.popup-border;
+        drop-shadow-blur: 48px;
+        drop-shadow-offset-y: 16px;
+        drop-shadow-color: Theme.shadow;
+        accessible-role: groupbox;
+        accessible-label: @tr("Поиск и команды");
+
+        // Clicks on the palette itself do not reach the backdrop.
+        TouchArea { }
+
+        // The query.
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: root.input-height;
+
+            Icon {
+                x: 20px;
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                source: Icons.search;
+                tint: Theme.text-muted;
+            }
+
+            if AppState.palette-text == "": Text {
+                x: 50px;
+                y: 0;
+                width: input.width;
+                height: parent.height;
+                text: AppState.palette-placeholder;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.font-size-palette;
+                color: Theme.text-muted;
+                accessible-role: none;
+            }
+
+            input := TextInput {
+                x: 50px;
+                y: 0;
+                width: parent.width - 50px - scope.width - 34px;
+                height: parent.height;
+                single-line: true;
+                vertical-alignment: center;
+                font-size: Theme.font-size-palette;
+                color: Theme.text;
+                selection-background-color: Theme.match-bg;
+                selection-foreground-color: Theme.text;
+                text <=> AppState.palette-text;
+                accessible-role: text-input;
+                accessible-label: @tr("Поиск и команды");
+                accessible-placeholder-text: AppState.palette-placeholder;
+                edited => { AppState.palette-edited(self.text); }
+                key-pressed(event) => {
+                    if (event.text == Key.UpArrow) {
+                        AppState.palette-key(0);
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow) {
+                        AppState.palette-key(1);
+                        return accept;
+                    }
+                    if (event.text == Key.Return) {
+                        AppState.palette-key(2);
+                        return accept;
+                    }
+                    if (event.text == Key.Tab || event.text == Key.Backtab) {
+                        if (event.text == Key.Tab && !event.modifiers.shift) {
+                            AppState.palette-key(3);
+                        }
+                        return accept;
+                    }
+                    if (event.text == Key.Escape) {
+                        AppState.palette-key(4);
+                        return accept;
+                    }
+                    let action = EditKeys.action(event);
+                    if (action == 1) { self.select-all(); return accept; }
+                    if (action == 2) { self.copy(); return accept; }
+                    if (action == 3) { self.paste(); return accept; }
+                    if (action == 4) { self.cut(); return accept; }
+                    if (action == 5) { self.undo(); return accept; }
+                    if (action == 6) { self.redo(); return accept; }
+                    // The registry's shortcuts work here too; Ctrl K closes.
+                    if (Hotkeys.run(event)) {
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            scope := Text {
+                x: parent.width - self.width - 20px;
+                y: 0;
+                width: min(self.preferred-width, 220px);
+                height: parent.height;
+                text: AppState.palette-scope;
+                overflow: elide;
+                vertical-alignment: center;
+                font-family: Theme.font-mono;
+                font-size: Theme.font-size-caption;
+                color: Theme.text-muted;
+            }
+        }
+
+        Rectangle {
+            x: 0;
+            y: root.input-height;
+            width: parent.width;
+            height: 1px;
+            background: Theme.divider-strong;
+        }
+
+        // The rows.
+        sv := ScrollView {
+            x: 0;
+            y: root.input-height + 1px;
+            width: parent.width;
+            height: root.list-height;
+            content-width: self.visible-width;
+            content-height: AppState.palette-height;
+            visible: !root.empty;
+            accessible-role: list;
+
+            for row[i] in AppState.palette-rows: PaletteRowView {
+                x: 0;
+                y: row.y;
+                width: sv.visible-width;
+                height: row.height;
+                data: row;
+                selected: i == AppState.palette-index;
+                activate => { AppState.palette-activate(i); }
+                actions => { AppState.palette-actions(i); }
+            }
+        }
+
+        if root.empty: Text {
+            x: 0;
+            y: root.input-height + 1px;
+            width: parent.width;
+            height: root.empty-height;
+            text: @tr("Ничего не найдено");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: Theme.font-size-body;
+            color: Theme.text-muted;
+        }
+
+        Rectangle {
+            x: 0;
+            y: root.input-height + 1px + root.list-height;
+            width: parent.width;
+            height: 1px;
+            background: Theme.divider-strong;
+        }
+
+        // "↑↓ выбрать · Enter открыть · Tab действия с заметкой · Esc закрыть"
+        Text {
+            x: 20px;
+            y: root.input-height + 2px + root.list-height;
+            width: parent.width - 40px;
+            height: root.footer-height;
+            text: AppState.palette-hint;
+            overflow: elide;
+            vertical-alignment: center;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-size-caption;
+            color: Theme.text-muted;
+        }
+    }
+}

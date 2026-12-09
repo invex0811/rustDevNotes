@@ -16,8 +16,8 @@ export struct BadgeData {
     x: length,
     y: length,
     width: length,
-    // Status index for the status pill, -1 for a label, -2 for "От ИИ".
-    status: int,
+    // The AI mark ("ИИ · вставка ответа") rather than a label.
+    ai: bool,
     // Label color index (labels only).
     color: int,
 }
@@ -36,20 +36,27 @@ export struct CardData {
     height: length,
     color: int,
     pinned: bool,
+    // The top row: "RK-41" and "14:32" (grid), the AI mark (board and
+    // review), the project (review: "в проект: …").
+    number: string,
+    time: string,
+    meta-mark: string,
+    project: string,
+    status-text: string,
     title-y: length,
     title-lines: [string],
     title-placeholder: bool,
     title-text: string,
     body-lines: [PreviewLineData],
+    // Checklist progress "1/4"; total 0 hides the row.
+    progress-done: int,
+    progress-total: int,
+    progress-y: length,
     badges: [BadgeData],
     badges-y: length,
     solution-lines: [string],
     solution-y: length,
     solution-height: length,
-    footer: string,
-    footer-y: length,
-    // The footer is the date at the right end of the labels row.
-    footer-right: bool,
     buttons-y: length,
 }
 
@@ -73,6 +80,9 @@ export struct ProjectItem {
     unavailable: bool,
     // The first letter of the name, the project's mark in the narrow sidebar.
     initial: string,
+    // The project's square in the sidebar: an index into Theme.tag-color,
+    // derived from the id (display only, not stored).
+    color: int,
 }
 
 export struct LabelItem {
@@ -100,10 +110,56 @@ export struct CopyItem {
     checked: bool,
 }
 
-// A recognised card in "Вставить от ИИ".
-export struct PasteItem {
+// A row of the list beside the open note.
+export struct NoteListItem {
+    id: string,
     title: string,
-    labels: [DialogLabel],
+    untitled: bool,
+    status: int,
+    // "RK-41 · 14:32 · Платформер"
+    meta: string,
+}
+
+// A row of the command palette, placed at `y` by Rust.
+export struct PaletteRow {
+    // 0 group caption, 1 note, 2 command, project, action, status or label.
+    kind: int,
+    y: length,
+    height: length,
+    // The title around the found part; a caption's text is `before`.
+    before: string,
+    hit: string,
+    after: string,
+    untitled: bool,
+    // Notes: "RK-41 · Проект · Метка · Статус"; items: a note on the right.
+    meta: string,
+    // A note found in "Как починил": that line, with the found part.
+    has-solution: bool,
+    solution-before: string,
+    solution-hit: string,
+    solution-after: string,
+    status: int,
+    // Items: an icon of the palette; below 0 a status (-1 - status).
+    icon: int,
+    // Items: a colored square (project, label) instead of the icon; -1 none.
+    color: int,
+    // The command's shortcut, "Ctrl Shift B".
+    keys: string,
+    // Opens a list of its own ("Перейти к проекту…").
+    nested: bool,
+}
+
+// Shortcuts of the command registry, for the hints in the interface.
+export struct ShortcutLabels {
+    palette: string,
+    new-note: string,
+    new-bug: string,
+    grid: string,
+    board: string,
+    copy-ai: string,
+    paste-ai: string,
+    sync: string,
+    settings: string,
 }
 
 export struct ChecklistItem {
@@ -114,7 +170,7 @@ export struct ChecklistItem {
 
 export global AppState {
     // ---- scope and sidebar ----
-    // 0 all notes, 1 inbox, 2 archive, 3 review, 4 project.
+    // 0 all notes, 1 inbox, 2 archive, 3 review, 4 project, 5 no project.
     in property <int> scope-kind: 0;
     in property <string> scope-project-id;
     in property <string> scope-title;
@@ -122,12 +178,25 @@ export global AppState {
     in property <int> count-inbox;
     in property <int> count-archive;
     in property <int> count-review;
+    in property <int> count-no-project;
     in property <[ProjectItem]> projects;
     in property <[int]> status-counts: [0, 0, 0];
     in property <[LabelItem]> labels;
     // Active filters: status index or -1; label name or "".
     in property <int> filter-status: -1;
     in property <string> filter-label;
+
+    // The header above the cards: "ПРОЕКТ · RK", the title (scope-title)
+    // and "235 заметок · 41 новая · …".
+    in property <string> screen-caption;
+    in property <string> screen-summary;
+    // "Claude Code подготовил 3 карточки…" above the grid; "" hides it.
+    in property <string> review-strip;
+    // "На проверку": "3 карточки · 2 от Claude Code · 1 из вставки", and
+    // the Claude Code card: when its last card came, and whether today.
+    in property <string> review-summary;
+    in property <string> mcp-last-call;
+    in property <bool> mcp-active;
 
     callback select-scope(int, string);
     callback toggle-status-filter(int);
@@ -140,6 +209,37 @@ export global AppState {
     // ---- search ----
     in-out property <string> search-text;
     callback search-edited(string);
+
+    // ---- command palette and shortcuts ----
+    callback open-palette();
+    in property <bool> palette-open;
+    in-out property <string> palette-text;
+    in property <string> palette-placeholder;
+    // Right of the query: "везде · все проекты", or the note the list is about.
+    in property <string> palette-scope;
+    in property <string> palette-hint;
+    in property <[PaletteRow]> palette-rows;
+    in property <length> palette-height;
+    // The selected row, -1 for none.
+    in property <int> palette-index: -1;
+    // Changed with every new list: the list scrolls back to the top.
+    in property <int> palette-token;
+    callback palette-edited(string);
+    // 0 up, 1 down, 2 Enter, 3 Tab, 4 Esc.
+    callback palette-key(int);
+    callback palette-activate(int);
+    callback palette-actions(int);
+    callback palette-close();
+    // A key pressed anywhere in the window: runs the command it is the
+    // shortcut of and says whether there was one.
+    callback key-command(string, bool, bool, bool) -> bool;
+    in property <ShortcutLabels> shortcuts;
+
+    // ---- header ----
+    // "+ Новая": the quick input of the grid.
+    callback new-note();
+    // Bumped by Rust to put the keyboard in the quick input.
+    in property <int> quick-focus-token;
 
     // ---- quick input ----
     in-out property <string> quick-text;
@@ -181,6 +281,8 @@ export global AppState {
     in-out property <length> drag-dy;
     // A card dropped into a column, or moved there with the arrow keys.
     callback board-drop(string, int);
+    // "+" in a board column: a new note with that status, opened at once.
+    callback board-add(int);
 
     // ---- selection ----
     in property <int> selection-count;
@@ -190,6 +292,8 @@ export global AppState {
     callback delete-selected();
 
     // ---- review ----
+    // "в проект" on a review card: note id, project id ("" for none).
+    callback review-set-project(string, string);
     callback accept-note(string);
     callback delete-note(string);
     callback accept-all();
@@ -211,26 +315,32 @@ export global AppState {
     callback copy-confirm();
     callback copy-cancel();
 
-    // ---- "Вставить от ИИ" ----
-    in property <bool> paste-dialog-open;
+    // ---- "Вставить ответ ИИ" (the panel of "На проверку") ----
     in-out property <string> paste-text;
     in property <bool> paste-instruction-copied;
     in property <string> paste-title;
-    in property <[PasteItem]> paste-items;
     in property <[string]> paste-notices;
     in property <string> paste-error;
     in property <int> paste-count;
-    in property <string> paste-project-id;
-    callback open-paste-dialog();
     callback paste-edited(string);
-    callback paste-from-clipboard();
     callback paste-copy-instruction();
-    callback paste-select-project(string);
     callback paste-submit();
-    callback paste-cancel();
+    // "Вставить ответ ИИ" asks for the keyboard in the paste field of
+    // "На проверку"; the field takes it and clears the flag.
+    in-out property <bool> paste-focus-wanted;
 
-    // ---- note dialog ----
+    // ---- the note screen (the open note replaces the cards) ----
     in property <bool> dialog-open;
+    // The notes of the current view beside the editor, and the open one's
+    // place among them.
+    in property <[NoteListItem]> note-list;
+    in property <int> note-list-index;
+    in property <string> dialog-number;
+    in property <string> dialog-source;
+    in property <string> dialog-created;
+    in property <string> dialog-updated;
+    callback dialog-set-status(int);
+    callback dialog-copy-ai();
     in property <string> dialog-id;
     in-out property <string> dialog-title;
     in-out property <string> dialog-body;
@@ -246,7 +356,6 @@ export global AppState {
     in property <[ChecklistItem]> dialog-checklist;
     in property <bool> dialog-show-solution;
     in-out property <string> dialog-solution;
-    in property <string> dialog-footer;
     callback dialog-title-edited(string);
     callback dialog-body-edited(string);
     callback dialog-solution-edited(string);
@@ -285,11 +394,16 @@ export global AppState {
     callback project-dialog-save();
     callback project-dialog-remove();
     callback project-dialog-cancel();
+    // "Поделиться" for the edited project (the user's own, with a sheet).
+    in property <bool> project-dialog-can-share;
+    callback project-dialog-share();
 
     // ---- Google Sheet sync ----
     // 0 only on this computer, 1 synced, 2 saving, 3 offline, 4 error.
     in property <int> sync-state: 0;
-    in property <string> sync-text: "только на этом компьютере";
+    in property <string> sync-text: "Только на этом компьютере";
+    // The sync card's first line: "Google Таблица" or "Локально".
+    in property <string> sync-title;
     callback sync-clicked();
 
     // Settings: 0 overview, 1 connect form, 2 move local notes, 3 disconnect.
@@ -323,6 +437,8 @@ export global AppState {
     in property <string> data-path;
     in property <string> app-version;
     in property <string> update-text;
+    // The SIL Open Font License of the embedded Inter and JetBrains Mono.
+    in property <string> font-licenses;
     callback copy-mcp-command();
     callback open-data-folder();
     callback open-backups-folder();

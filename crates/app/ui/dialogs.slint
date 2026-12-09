@@ -1,4 +1,4 @@
-import { ComboBox, ScrollView, TextEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { AppState } from "state.slint";
@@ -54,344 +54,6 @@ export component Modal inherits Rectangle {
     }
 }
 
-// The open note. Every change is saved at once by the Rust side.
-export component NoteDialog inherits Modal {
-    panel-width: 760px;
-    title: @tr("Заметка");
-    close => { AppState.dialog-close(); }
-
-    property <bool> labels-open: false;
-
-    init => {
-        title-field.focus-input();
-    }
-
-    VerticalLayout {
-        padding: 28px;
-        spacing: 16px;
-
-        // Project, pin, close
-        HorizontalLayout {
-            spacing: 6px;
-
-            Rectangle {
-                horizontal-stretch: 0;
-                height: Theme.control-height;
-                border-radius: Theme.radius-control;
-                border-width: 1px;
-                border-color: Theme.border;
-                background: Theme.window-bg;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    spacing: 6px;
-                    Text {
-                        text: @tr("Проект");
-                        vertical-alignment: center;
-                        font-family: Theme.font-mono;
-                        font-size: 12px;
-                        color: Theme.text-muted;
-                    }
-                    ComboBox {
-                        width: 220px;
-                        model: AppState.dialog-project-names;
-                        current-index: AppState.dialog-project-index;
-                        selected => { AppState.dialog-set-project(self.current-index); }
-                    }
-                }
-            }
-
-            Rectangle { horizontal-stretch: 1; }
-
-            IconButton {
-                icon: Icons.pin;
-                label: AppState.dialog-pinned ? @tr("Открепить") : @tr("Закрепить");
-                tint: AppState.dialog-pinned ? Theme.accent : Theme.text-secondary;
-                clicked => { AppState.dialog-toggle-pin(); }
-            }
-            IconButton {
-                icon: Icons.x;
-                label: @tr("Закрыть");
-                clicked => { AppState.dialog-close(); }
-            }
-        }
-
-        title-field := TextField {
-            bordered: false;
-            height: 44px;
-            font-size: 24px;
-            font-weight: 700;
-            placeholder: @tr("Заголовок");
-            label: @tr("Заголовок");
-            text <=> AppState.dialog-title;
-            edited(text) => { AppState.dialog-title-edited(text); }
-        }
-
-        // Status, labels, "+ Метка"
-        Rectangle {
-            height: 28px;
-            clip: true;
-            HorizontalLayout {
-                x: 0;
-                y: 2px;
-                height: 24px;
-                spacing: 8px;
-                alignment: start;
-                StatusPill {
-                    status: AppState.dialog-status;
-                    text: AppState.dialog-status-text;
-                    hint: @tr("Нажмите, чтобы сменить статус");
-                    clicked => { AppState.dialog-cycle-status(); }
-                }
-                for label in AppState.dialog-note-labels: LabelBadge {
-                    text: label.name;
-                    tone: label.color;
-                }
-                Rectangle {
-                    width: add-label.preferred-width + 34px;
-                    border-radius: 5px;
-                    border-width: 1px;
-                    border-color: add-touch.has-hover || root.labels-open ? Theme.text-muted : Theme.border;
-                    accessible-role: button;
-                    accessible-label: @tr("Метки заметки");
-                    accessible-expanded: root.labels-open;
-                    accessible-action-default => { root.labels-open = !root.labels-open; }
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        spacing: 4px;
-                        VerticalLayout {
-                            alignment: center;
-                            Icon {
-                                source: Icons.plus;
-                                width: 14px;
-                                height: 14px;
-                            }
-                        }
-                        add-label := Text {
-                            text: @tr("Метка");
-                            vertical-alignment: center;
-                            font-size: 13px;
-                            color: Theme.text-secondary;
-                        }
-                    }
-                    add-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.labels-open = !root.labels-open; }
-                    }
-                    add-focus := KeyActivate {
-                        activate => { root.labels-open = !root.labels-open; }
-                    }
-                    if add-focus.has-focus: FocusRing {
-                        border-radius: parent.border-radius;
-                    }
-                }
-            }
-        }
-
-        if root.labels-open: Rectangle {
-            border-radius: Theme.radius-control;
-            border-width: 1px;
-            border-color: Theme.divider;
-            background: Theme.window-bg;
-            height: min(labels-list.preferred-height + 2px, 168px);
-            accessible-role: groupbox;
-            accessible-label: @tr("Метки заметки");
-            ScrollView {
-                labels-list := VerticalLayout {
-                    padding: 6px;
-                    spacing: 0;
-                    for label in AppState.dialog-all-labels: Rectangle {
-                        height: 32px;
-                        border-radius: 6px;
-                        background: row-touch.has-hover ? Theme.hover-bg : transparent;
-                        accessible-role: checkbox;
-                        accessible-checked: label.active;
-                        accessible-label: label.name;
-                        accessible-action-default => { AppState.dialog-toggle-label(label.name); }
-                        row-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { AppState.dialog-toggle-label(label.name); }
-                        }
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            spacing: 10px;
-                            VerticalLayout {
-                                alignment: center;
-                                CheckBox {
-                                    checked: label.active;
-                                    label: label.name;
-                                    toggled => { AppState.dialog-toggle-label(label.name); }
-                                }
-                            }
-                            Text {
-                                text: label.name;
-                                vertical-alignment: center;
-                                font-family: Theme.font-mono;
-                                font-size: 13px;
-                                color: Theme.tag-color(label.color);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        TextEdit {
-            min-height: 160px;
-            preferred-height: 240px;
-            vertical-stretch: 1;
-            wrap: word-wrap;
-            font-size: 15px;
-            placeholder-text: @tr("Текст заметки. Строка, начинающаяся с [ ], станет пунктом чек-листа.");
-            text <=> AppState.dialog-body;
-            edited(text) => { AppState.dialog-body-edited(text); }
-            key-pressed(event) => {
-                let action = EditKeys.action(event);
-                if (action == 1) { self.select-all(); return accept; }
-                if (action == 2) { self.copy(); return accept; }
-                if (action == 3) { self.paste(); return accept; }
-                if (action == 4) { self.cut(); return accept; }
-                if (action == 5) { self.undo(); return accept; }
-                if (action == 6) { self.redo(); return accept; }
-                reject
-            }
-        }
-
-        if AppState.dialog-checklist.length > 0: Rectangle {
-            border-radius: Theme.radius-control;
-            border-width: 1px;
-            border-color: Theme.divider;
-            background: Theme.window-bg;
-            accessible-role: groupbox;
-            accessible-label: @tr("Чек-лист");
-            VerticalLayout {
-                padding: 12px;
-                spacing: 4px;
-                SectionTitle {
-                    text: @tr("ЧЕК-ЛИСТ");
-                }
-                for item in AppState.dialog-checklist: HorizontalLayout {
-                    height: 30px;
-                    spacing: 10px;
-                    VerticalLayout {
-                        alignment: center;
-                        CheckBox {
-                            checked: item.checked;
-                            label: item.text;
-                            toggled => { AppState.dialog-toggle-check(item.line); }
-                        }
-                    }
-                    Text {
-                        text: item.text;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        font-size: 15px;
-                        color: item.checked ? Theme.text-muted : Theme.text;
-                    }
-                }
-            }
-        }
-
-        // "Как починил": for a finished bug, or once it has text.
-        if AppState.dialog-show-solution: Rectangle {
-            border-radius: Theme.radius-card;
-            border-width: 1px;
-            border-color: Theme.label-fix.with-alpha(0.35);
-            background: Theme.label-fix.with-alpha(0.06);
-            accessible-role: groupbox;
-            accessible-label: @tr("Как починил");
-            VerticalLayout {
-                padding: 16px;
-                spacing: 10px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    VerticalLayout {
-                        alignment: center;
-                        Icon {
-                            source: Icons.check;
-                            tint: Theme.label-fix;
-                        }
-                    }
-                    Text {
-                        text: @tr("Как починил");
-                        vertical-alignment: center;
-                        font-size: 15px;
-                        font-weight: 600;
-                        color: Theme.label-fix;
-                    }
-                }
-                TextEdit {
-                    min-height: 64px;
-                    preferred-height: 84px;
-                    wrap: word-wrap;
-                    font-size: 15px;
-                    placeholder-text: @tr("Что было причиной и как исправили");
-                    text <=> AppState.dialog-solution;
-                    edited(text) => { AppState.dialog-solution-edited(text); }
-                    key-pressed(event) => {
-                        let action = EditKeys.action(event);
-                        if (action == 1) { self.select-all(); return accept; }
-                        if (action == 2) { self.copy(); return accept; }
-                        if (action == 3) { self.paste(); return accept; }
-                        if (action == 4) { self.cut(); return accept; }
-                        if (action == 5) { self.undo(); return accept; }
-                        if (action == 6) { self.redo(); return accept; }
-                        reject
-                    }
-                }
-                Text {
-                    text: @tr("Поле появляется, когда баг переходит в «Готово». Оно попадает в поиск: решение найдётся, когда похожий баг встретится снова.");
-                    wrap: word-wrap;
-                    font-size: Theme.font-size-small;
-                    color: Theme.text-muted;
-                }
-            }
-        }
-
-        Rectangle {
-            height: 1px;
-            background: Theme.divider;
-        }
-
-        // Color, dates, archive, delete
-        HorizontalLayout {
-            spacing: 10px;
-            height: Theme.control-height;
-
-            for color[i] in [@tr("Без цвета"), @tr("Красный"), @tr("Фиолетовый"), @tr("Зелёный"), @tr("Жёлтый")]: VerticalLayout {
-                alignment: center;
-                ColorSwatch {
-                    fill: Theme.note-color(i);
-                    selected: AppState.dialog-color == i;
-                    label: color;
-                    clicked => { AppState.dialog-set-color(i); }
-                }
-            }
-
-            Text {
-                horizontal-stretch: 1;
-                text: AppState.dialog-footer;
-                vertical-alignment: center;
-                horizontal-alignment: center;
-                overflow: elide;
-                font-family: Theme.font-mono;
-                font-size: 12px;
-                color: Theme.text-muted;
-            }
-
-            Button {
-                text: AppState.dialog-archived ? @tr("Вернуть из архива") : @tr("В архив");
-                clicked => { AppState.dialog-toggle-archive(); }
-            }
-            Button {
-                kind: 2;
-                text: @tr("Удалить");
-                clicked => { AppState.dialog-delete(); }
-            }
-        }
-    }
-}
-
 // Create, rename, recolor or delete a label.
 export component LabelDialog inherits Modal {
     panel-width: 440px;
@@ -409,7 +71,7 @@ export component LabelDialog inherits Modal {
         Text {
             text: root.title;
             font-size: 20px;
-            font-weight: 700;
+            font-weight: 600;
             color: Theme.text;
         }
 
@@ -486,7 +148,7 @@ export component ProjectDialog inherits Modal {
         Text {
             text: root.title;
             font-size: 20px;
-            font-weight: 700;
+            font-weight: 600;
             color: Theme.text;
         }
 
@@ -502,6 +164,12 @@ export component ProjectDialog inherits Modal {
             wrap: word-wrap;
             font-size: Theme.font-size-small;
             color: Theme.danger;
+        }
+
+        if AppState.project-dialog-can-share: Button {
+            icon: Icons.user-plus;
+            text: @tr("Поделиться проектом");
+            clicked => { AppState.project-dialog-share(); }
         }
 
         if AppState.project-dialog-editing: Text {
@@ -542,7 +210,7 @@ export component Toast inherits Rectangle {
     border-color: Theme.text-muted.with-alpha(0.5);
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 6px;
-    drop-shadow-color: #000000a0;
+    drop-shadow-color: Theme.shadow;
     accessible-role: text;
     accessible-label: AppState.toast-text;
     accessible-live-region: polite;

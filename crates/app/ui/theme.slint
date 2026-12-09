@@ -1,77 +1,140 @@
-// Design tokens from the spec ("Дизайн и окно"). The only place colors,
-// radii and fonts are defined; components read them from here.
+// Design tokens of the 2026 redesign. The only place colors, sizes, radii,
+// spacing and fonts are defined; components read them from here.
 
 export global Theme {
-    // Surfaces
-    out property <color> window-bg: #0F1115;
-    out property <color> sidebar-bg: #14171D;
-    out property <color> panel-bg: #171A21;
-    out property <color> card-bg: #1A1E26;
-    out property <color> border: #2A2F3A;
-    out property <color> divider: #232833;
+    // ---- surfaces ----
+    // Window and the main area.
+    out property <color> window-bg: #131417;
+    // Navigation sits a step darker, so it "steps back".
+    out property <color> sidebar-bg: #0E0F11;
+    // Board columns and secondary panels.
+    out property <color> panel-bg: #16171A;
+    out property <color> panel-border: #1F2125;
+    // Cards, dialogs and the command palette.
+    out property <color> card-bg: #1A1B1F;
+    out property <color> card-border: #26282D;
+    // Popups that float above everything (palette, menus).
+    out property <color> popup-border: #33363C;
+    // Text fields and code blocks.
+    out property <color> input-bg: #0F1012;
+    out property <color> code-bg: #141518;
+    // Control borders (fields, secondary buttons).
+    out property <color> border: #26282D;
+    // Dividers: the light one under the header, the stronger one in lists.
+    out property <color> divider: #1F2125;
+    out property <color> divider-strong: #24262B;
 
-    // Interactive states (taken from the mockup: selected row uses the
-    // divider tone, selected segment uses the border tone).
-    out property <color> selected-bg: #232833;
-    out property <color> segment-selected-bg: #2A2F3A;
-    out property <color> hover-bg: #1A1E26;
+    // ---- interactive states ----
+    // The active sidebar row and the selected row of a list.
+    out property <color> selected-bg: #1C1E22;
+    // A selected segment and a pressed button.
+    out property <color> segment-selected-bg: #2A2D33;
+    out property <color> hover-bg: #18191D;
+    out property <color> pressed-bg: #2A2D33;
 
-    // Text
-    out property <color> text: #E8EAF0;
-    out property <color> text-secondary: #B4BCCB;
-    out property <color> text-muted: #9AA3B2;
+    // ---- text ----
+    out property <color> text: #ECEDEF;
+    out property <color> text-secondary: #A1A6AE;
+    // Captions, meta, counters.
+    out property <color> text-muted: #8A9099;
 
-    // Accent
-    out property <color> accent: #C6F04D;
-    out property <color> on-accent: #10130A;
+    // ---- accent ----
+    out property <color> accent: #C5F25C;
+    out property <color> on-accent: #0D0E10;
+    // A search match: accent background and a lighter text.
+    out property <color> match-bg: #C5F25C33;
+    out property <color> match-text: #E2FF9E;
+    // "ИИ · Claude Code (MCP)" marks.
+    out property <color> ai-text: #A9C98A;
+    out property <color> ai-bg: #C5F25C12;
 
-    // Statuses
-    out property <color> status-new: #AEB8CC;
-    out property <color> status-wip: #F5B544;
-    out property <color> status-done: #5BD68A;
+    // ---- statuses ----
+    out property <color> status-new: #A1A6AE;
+    out property <color> status-wip: #7AB2FF;
+    out property <color> status-done: #7EE0A1;
 
-    // Built-in labels
-    out property <color> label-idea: #B79CFF;
-    out property <color> label-bug: #FF8A80;
-    out property <color> label-fix: #5CC8F0;
-
-    // Badge background = badge color with this alpha.
+    // ---- labels ----
+    out property <color> tag-violet: #B9A8FF;
+    out property <color> tag-red: #FF8F86;
+    out property <color> tag-blue: #8FBCFF;
+    out property <color> tag-amber: #F5C26B;
+    out property <color> tag-green: #7EE0A1;
+    out property <color> tag-gray: #B8BDC4;
+    out property <color> tag-pink: #F59AD0;
+    out property <color> tag-teal: #6FD9D0;
+    // Built-in labels.
+    out property <color> label-idea: root.tag-violet;
+    out property <color> label-bug: root.tag-red;
+    out property <color> label-fix: root.tag-green;
+    // Label background = label color with this alpha (13–15 %).
     out property <float> badge-bg-alpha: 0.14;
+    // "Как починил" in the editor: green at 5 %.
+    out property <float> solution-bg-alpha: 0.05;
 
-    // Card colors
-    out property <color> card-red: #261D1E;
-    out property <color> card-violet: #211E2C;
-    out property <color> card-green: #18231F;
-    out property <color> card-yellow: #272019;
+    // ---- card tints (NoteColor) ----
+    out property <color> card-red: #231B1D;
+    out property <color> card-violet: #1E1C27;
+    out property <color> card-green: #18211D;
+    out property <color> card-yellow: #23201A;
 
-    // Radii
+    // ---- misc ----
+    out property <color> danger: #FF8F86;
+    // Dimmed window behind dialogs and the palette: black at ~72 %.
+    out property <color> backdrop: #000000b8;
+    out property <color> shadow: #00000099;
+    out property <color> shadow-soft: #00000066;
+
+    // ---- radii ----
+    out property <length> radius-card: 12px;
     out property <length> radius-control: 8px;
-    out property <length> radius-card: 10px;
+    out property <length> radius-label: 6px;
+    out property <length> radius-column: 14px;
     out property <length> radius-dialog: 14px;
+    out property <length> radius-palette: 14px;
 
-    // Fonts
+    // ---- spacing ----
+    out property <length> space-xs: 8px;
+    out property <length> space-s: 12px;
+    out property <length> space-m: 16px;
+    out property <length> space-l: 20px;
+    out property <length> space-xl: 28px;
+    out property <length> space-xxl: 32px;
+
+    // ---- fonts ----
+    // Inter 400/500/600 for the interface; JetBrains Mono 400/500 for
+    // numbers, times, counters, shortcuts, section captions and code.
     out property <string> font-text: "Inter";
     out property <string> font-mono: "JetBrains Mono";
-    out property <length> font-size-title: 26px;
+    out property <length> font-size-title: 28px;
+    out property <int> font-weight-title: 650;
+    // Letter spacing of the screen title: a little tighter.
+    out property <length> title-letter-spacing: -0.6px;
+    out property <length> font-size-editor-title: 26px;
+    out property <length> font-size-card-title: 15px;
+    out property <int> font-weight-card-title: 600;
     out property <length> font-size-body: 14px;
-    out property <length> font-size-nav: 15px;
+    out property <length> font-size-nav: 14px;
     out property <length> font-size-small: 13px;
     out property <length> font-size-mono: 12px;
+    // Meta lines: 11 px monospace.
     out property <length> font-size-caption: 11px;
+    // Section captions ("ПРОЕКТЫ"): 11 px mono, upper case, spaced out.
+    out property <length> caption-letter-spacing: 1.4px;
+    out property <length> font-size-palette: 17px;
 
-    // Sizes
+    // ---- sizes ----
     out property <length> sidebar-width: 240px;
     out property <length> sidebar-collapsed-width: 64px;
-    out property <length> control-height: 40px;
-    out property <length> nav-item-height: 38px;
+    out property <length> header-height: 56px;
+    out property <length> control-height: 36px;
+    out property <length> nav-item-height: 32px;
     out property <length> icon-size: 16px;
+    out property <length> note-list-width: 360px;
+    out property <length> palette-width: 660px;
+    out property <length> palette-top: 110px;
 
     // Motion: short transitions on hover only.
     out property <duration> hover-duration: 120ms;
-
-    // Dialog backdrop
-    out property <color> backdrop: #000000b8;
-    out property <color> danger: #FF8A80;
 
     // Status by index: 0 new, 1 wip, 2 done (same order as in Rust).
     public pure function status-color(index: int) -> color {
@@ -87,7 +150,7 @@ export global Theme {
     // Label palette by index, in the order of LabelColor::ALL:
     // violet, red, blue, amber, green, gray, pink, teal.
     public pure function tag-color(index: int) -> color {
-        [#B79CFF, #FF8A80, #5CC8F0, #F5B544, #5BD68A, #AEB8CC, #FF9BD0, #4FD1C5][index]
+        [root.tag-violet, root.tag-red, root.tag-blue, root.tag-amber, root.tag-green, root.tag-gray, root.tag-pink, root.tag-teal][index]
     }
 
     // Card background by index, in the order of NoteColor::ALL:
