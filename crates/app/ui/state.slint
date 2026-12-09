@@ -126,6 +126,48 @@ export struct NoteListItem {
     meta: string,
 }
 
+// A row of the command palette, placed at `y` by Rust.
+export struct PaletteRow {
+    // 0 group caption, 1 note, 2 command, project, action, status or label.
+    kind: int,
+    y: length,
+    height: length,
+    // The title around the found part; a caption's text is `before`.
+    before: string,
+    hit: string,
+    after: string,
+    untitled: bool,
+    // Notes: "RK-41 · Проект · Метка · Статус"; items: a note on the right.
+    meta: string,
+    // A note found in "Как починил": that line, with the found part.
+    has-solution: bool,
+    solution-before: string,
+    solution-hit: string,
+    solution-after: string,
+    status: int,
+    // Items: an icon of the palette; below 0 a status (-1 - status).
+    icon: int,
+    // Items: a colored square (project, label) instead of the icon; -1 none.
+    color: int,
+    // The command's shortcut, "Ctrl Shift B".
+    keys: string,
+    // Opens a list of its own ("Перейти к проекту…").
+    nested: bool,
+}
+
+// Shortcuts of the command registry, for the hints in the interface.
+export struct ShortcutLabels {
+    palette: string,
+    new-note: string,
+    new-bug: string,
+    grid: string,
+    board: string,
+    copy-ai: string,
+    paste-ai: string,
+    sync: string,
+    settings: string,
+}
+
 export struct ChecklistItem {
     text: string,
     checked: bool,
@@ -174,8 +216,32 @@ export global AppState {
     in-out property <string> search-text;
     callback search-edited(string);
 
-    // ---- header ----
+    // ---- command palette and shortcuts ----
     callback open-palette();
+    in property <bool> palette-open;
+    in-out property <string> palette-text;
+    in property <string> palette-placeholder;
+    // Right of the query: "везде · все проекты", or the note the list is about.
+    in property <string> palette-scope;
+    in property <string> palette-hint;
+    in property <[PaletteRow]> palette-rows;
+    in property <length> palette-height;
+    // The selected row, -1 for none.
+    in property <int> palette-index: -1;
+    // Changed with every new list: the list scrolls back to the top.
+    in property <int> palette-token;
+    callback palette-edited(string);
+    // 0 up, 1 down, 2 Enter, 3 Tab, 4 Esc.
+    callback palette-key(int);
+    callback palette-activate(int);
+    callback palette-actions(int);
+    callback palette-close();
+    // A key pressed anywhere in the window: runs the command it is the
+    // shortcut of and says whether there was one.
+    callback key-command(string, bool, bool, bool) -> bool;
+    in property <ShortcutLabels> shortcuts;
+
+    // ---- header ----
     // "+ Новая": the quick input of the grid.
     callback new-note();
     // Bumped by Rust to put the keyboard in the quick input.
@@ -272,6 +338,9 @@ export global AppState {
     callback paste-select-project(string);
     callback paste-submit();
     callback paste-cancel();
+    // "Вставить ответ ИИ" asks for the keyboard in the paste field of
+    // "На проверку"; the field takes it and clears the flag.
+    in-out property <bool> paste-focus-wanted;
 
     // ---- the note screen (the open note replaces the cards) ----
     in property <bool> dialog-open;

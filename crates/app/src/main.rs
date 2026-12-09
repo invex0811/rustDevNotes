@@ -6,6 +6,7 @@ mod contrast;
 mod controller;
 mod grid;
 mod logging;
+mod palette;
 mod paths;
 #[cfg(test)]
 mod perf;
@@ -111,7 +112,14 @@ fn run(data: &std::path::Path) -> Result<()> {
     let settings = Settings::load(&settings_path);
     let window = AppWindow::new().context("failed to create the main window")?;
     window::restore(window.window(), settings.window);
-    let app = controller::App::start(&window, store, data.to_owned(), credentials, settings.board)?;
+    let app = controller::App::start(
+        &window,
+        store,
+        data.to_owned(),
+        credentials,
+        settings.board,
+        settings.recent.clone(),
+    )?;
     let theme = window.global::<Theme>();
     let title = win32::TitleColors {
         caption: theme.get_window_bg(),
@@ -131,6 +139,7 @@ fn run(data: &std::path::Path) -> Result<()> {
     let settings = Settings {
         window: tracker.placement(window.window()),
         board: app.borrow().board(),
+        recent: app.borrow().recent(),
     };
     if let Err(err) = settings.save(&settings_path) {
         tracing::warn!("settings not saved: {err}");

@@ -193,7 +193,16 @@ export component NoteScreen inherits Rectangle {
     }
     property <int> open-index: AppState.note-list-index;
     changed open-index => { root.reveal(); }
-    init => { root.reveal(); }
+    // The keyboard comes to the screen however it was opened (a click, the
+    // palette, Ctrl Shift B): a new note to its title, another to the screen.
+    init => {
+        root.reveal();
+        if (AppState.dialog-title == "") {
+            title-field.focus-input();
+        } else {
+            keys.focus();
+        }
+    }
 
     keys := FocusScope {
         key-pressed(event) => {

@@ -33,6 +33,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 use time::{Date, UtcOffset};
 
 mod about;
+mod commands;
 mod share;
 mod sync;
 
@@ -202,6 +203,12 @@ pub struct App {
     new_key: Option<String>,
     /// How often the sync reads the spreadsheet on its own (shared projects).
     poll_every: Option<Duration>,
+
+    /// The command palette, while it is open.
+    palette: Option<commands::Palette>,
+    palette_timer: Timer,
+    /// The notes opened last, newest first (kept in `settings.json`).
+    recent: Vec<String>,
 }
 
 impl App {
@@ -212,6 +219,7 @@ impl App {
         data_dir: PathBuf,
         credentials: Option<Credentials>,
         board: bool,
+        recent: Vec<String>,
     ) -> anyhow::Result<Rc<RefCell<App>>> {
         let notes = store.load_notes()?;
         let custom_labels = store.load_labels()?;
@@ -297,6 +305,9 @@ impl App {
             last_focus_pull: None,
             new_key: None,
             poll_every: None,
+            palette: None,
+            palette_timer: Timer::default(),
+            recent,
         };
         let app = Rc::new_cyclic(|this| {
             let mut app = app;
@@ -307,6 +318,7 @@ impl App {
         sync::install(ui, &app);
         share::install(ui, &app);
         about::install(ui, &app);
+        commands::install(ui, &app);
         {
             let mut a = app.borrow_mut();
             a.set_quick_hint(None);
@@ -1219,6 +1231,7 @@ impl App {
         };
         self.flush_dialog(false);
         self.dialog = Some(self.notes[index].id.clone());
+        crate::palette::remember(&mut self.recent, id, commands::MAX_RECENT);
         self.fill_dialog(true);
         self.fill_note_list();
         if let Some(ui) = self.ui() {
@@ -1279,9 +1292,13 @@ impl App {
     /// "Скопировать для ИИ" on the note screen: this note alone.
     fn dialog_copy_ai(&mut self) {
         self.flush_dialog(false);
-        let Some(index) = self.dialog_index() else {
-            return;
-        };
+        if let Some(index) = self.dialog_index() {
+            self.copy_note_for_ai(index);
+        }
+    }
+
+    /// One note as text for an AI, into the clipboard.
+    fn copy_note_for_ai(&mut self, index: usize) {
         let note = &self.notes[index];
         let text = build_ai_text(&[AiTextItem {
             note,
@@ -2301,9 +2318,6 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
 
     on!(on_search_edited, |a, text| a.search(&text));
     on!(on_new_note, |a| a.new_note());
-    on!(on_open_palette, |_a| tracing::debug!(
-        "command palette requested"
-    ));
 
     on!(on_quick_edited, |a, text| a.quick_edited(&text));
     on_change!(on_quick_submit, |a| a.quick_submit());

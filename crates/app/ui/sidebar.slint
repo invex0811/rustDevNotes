@@ -347,7 +347,7 @@ export component Sidebar inherits Rectangle {
                 text: @tr("Настройки");
                 icon: Icons.settings;
                 show-count: false;
-                shortcut: "Ctrl ,";
+                shortcut: AppState.shortcuts.settings;
                 clicked => { AppState.open-settings(); }
             }
         }

@@ -199,7 +199,7 @@ impl App {
     }
 
     /// The indicator: connect, see the error, or read the sheet again.
-    fn sync_clicked(&mut self) {
+    pub(super) fn sync_clicked(&mut self) {
         match (&self.engine, &self.sync_state) {
             (Some(engine), state)
                 if !matches!(state, SyncState::Error(_) | SyncState::OldScript) =>
@@ -230,7 +230,7 @@ impl App {
         state.set_settings_open(true);
     }
 
-    fn open_settings(&mut self) {
+    pub(super) fn open_settings(&mut self) {
         self.show_sync_state();
         self.set_settings(0);
     }

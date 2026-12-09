@@ -197,6 +197,52 @@ const MONTHS: [&str; 12] = [
     "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
 ];
 
+// ---- the command palette ----
+
+pub const PALETTE_PLACEHOLDER: &str = "Найти заметку или команду…";
+pub const PALETTE_SCOPE: &str = "везде · все проекты";
+pub const PALETTE_HINT: &str = "↑↓ выбрать · Enter открыть · Tab действия с заметкой · Esc закрыть";
+pub const PALETTE_NESTED_HINT: &str = "↑↓ выбрать · Enter выбрать · Esc назад";
+pub const PALETTE_PROJECT_PLACEHOLDER: &str = "Название проекта…";
+pub const PALETTE_PROJECT_SCOPE: &str = "перейти к проекту";
+pub const PALETTE_ACTION_PLACEHOLDER: &str = "Что сделать с заметкой…";
+pub const PALETTE_STATUS_PLACEHOLDER: &str = "Статус…";
+pub const PALETTE_LABEL_PLACEHOLDER: &str = "Метка…";
+pub const PALETTE_COMMANDS: &str = "КОМАНДЫ";
+pub const PALETTE_PROJECTS: &str = "ПРОЕКТЫ";
+pub const PALETTE_ACTIONS: &str = "ДЕЙСТВИЯ С ЗАМЕТКОЙ";
+pub const PALETTE_STATUSES: &str = "СМЕНИТЬ СТАТУС";
+pub const PALETTE_LABELS: &str = "МЕТКИ";
+pub const PALETTE_CURRENT: &str = "сейчас";
+pub const PALETTE_LABEL_SET: &str = "уже есть · Enter уберёт";
+pub const PALETTE_ARCHIVED: &str = "в архиве";
+pub const ACTION_OPEN: &str = "Открыть";
+pub const ACTION_STATUS: &str = "Сменить статус…";
+pub const ACTION_LABEL: &str = "Добавить метку…";
+pub const ACTION_COPY_AI: &str = "Скопировать для ИИ";
+pub const ACTION_ARCHIVE: &str = "В архив";
+pub const ACTION_UNARCHIVE: &str = "Вернуть из архива";
+
+/// "НЕДАВНИЕ · 5".
+pub fn palette_recent(count: usize) -> String {
+    format!("НЕДАВНИЕ · {count}")
+}
+
+/// "ЗАМЕТКИ · 7", or "ЗАМЕТКИ · 20 ИЗ 34" when the list is cut.
+pub fn palette_found(shown: usize, total: usize) -> String {
+    if shown < total {
+        format!("ЗАМЕТКИ · {shown} ИЗ {total}")
+    } else {
+        format!("ЗАМЕТКИ · {total}")
+    }
+}
+
+/// "12 заметок".
+pub fn palette_count(count: usize) -> String {
+    let word = plural_ru(count, "заметка", "заметки", "заметок");
+    format!("{count} {word}")
+}
+
 pub fn status(status: Status) -> &'static str {
     match status {
         Status::New => "Новое",

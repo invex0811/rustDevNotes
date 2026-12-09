@@ -526,6 +526,10 @@ export global EditKeys {
         if (!event.modifiers.control || event.modifiers.alt) {
             return 0;
         }
+        // With Shift only redo (Ctrl Shift Я); Ctrl Shift С and М are commands.
+        if (event.modifiers.shift && event.text != "Я") {
+            return 0;
+        }
         if (event.text == "ф" || event.text == "Ф") {
             return 1;
         }

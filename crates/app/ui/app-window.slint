@@ -7,7 +7,7 @@ import "../assets/fonts/JetBrainsMono-Medium.ttf";
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem } from "state.slint";
+import { AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem, PaletteRow, ShortcutLabels } from "state.slint";
 import { Button, FocusRing, Icon, KeyActivate, Kbd, SegmentedSwitch, SidebarHint } from "components.slint";
 import { Sidebar } from "sidebar.slint";
 import { NotesView } from "notes-view.slint";
@@ -16,8 +16,9 @@ import { NoteScreen } from "note-screen.slint";
 import { ConfirmDeleteAllDialog, CopyDialog, PasteDialog, SelectionBar } from "ai-dialogs.slint";
 import { SettingsDialog } from "sync-dialogs.slint";
 import { ShareDialog } from "share-dialogs.slint";
+import { CommandPalette, Hotkeys } from "palette.slint";
 
-export { Theme, AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem }
+export { Theme, AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem, PaletteRow, ShortcutLabels }
 
 // "Поиск, заметки и команды" in the middle of the header: a button that
 // opens the command palette.
@@ -33,7 +34,7 @@ component SearchButton inherits Rectangle {
     animate border-color { duration: Theme.hover-duration; }
     accessible-role: button;
     accessible-label: @tr("Поиск, заметки и команды");
-    accessible-description: "Ctrl K";
+    accessible-description: AppState.shortcuts.palette;
     accessible-action-default => { root.clicked(); }
 
     focus := KeyActivate {
@@ -68,7 +69,7 @@ component SearchButton inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            Kbd { text: "Ctrl K"; }
+            Kbd { text: AppState.shortcuts.palette; }
         }
     }
 }
@@ -110,26 +111,32 @@ export component AppWindow inherits Window {
             shortcuts.focus();
         }
     }
+    // The palette also opens over the note screen: after it the window
+    // has the keyboard again (Esc still leaves the note).
+    property <bool> palette-open: AppState.palette-open;
+    changed palette-open => {
+        if (!self.palette-open) {
+            shortcuts.focus();
+        }
+    }
 
-    // Window-wide shortcuts. Keys typed into fields bubble up here when the
-    // field does not use them. Letters also work in the Russian layout,
-    // where the same keys produce "т", "а" and "л".
+    // Window-wide shortcuts, from the command registry in Rust. Keys typed
+    // into fields bubble up here when the field does not use them. Letters
+    // also work in the Russian layout. Dialogs are outside this scope, so
+    // no shortcut acts over one.
     shortcuts := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape && AppState.selection-count > 0) {
                 AppState.clear-selection();
                 return accept;
             }
-            if (event.modifiers.control && !event.modifiers.alt) {
-                if (event.text == "n" || event.text == "N" || event.text == "т" || event.text == "Т") {
-                    AppState.new-note();
-                    return accept;
-                }
-                if (event.text == "k" || event.text == "K" || event.text == "л" || event.text == "Л"
-                    || event.text == "f" || event.text == "F" || event.text == "а" || event.text == "А") {
-                    AppState.open-palette();
-                    return accept;
-                }
+            // Back from the open note when its own keys do not have the focus.
+            if (event.text == Key.Escape && AppState.dialog-open) {
+                AppState.dialog-close();
+                return accept;
+            }
+            if (Hotkeys.run(event)) {
+                return accept;
             }
             reject
         }
@@ -350,6 +357,11 @@ export component AppWindow inherits Window {
     }
 
     if AppState.share-open: ShareDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    if AppState.palette-open: CommandPalette {
         width: root.width;
         height: root.height;
     }

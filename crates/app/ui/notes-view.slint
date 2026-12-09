@@ -451,6 +451,18 @@ component ReviewPanel inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: @tr("Вставить ответ ИИ");
 
+    // "Вставить ответ ИИ" from the palette or Ctrl Shift V: the keyboard
+    // goes to the answer field, whether the panel was there or not.
+    init => { root.take-focus(); }
+    property <bool> focus-wanted: AppState.paste-focus-wanted;
+    changed focus-wanted => { root.take-focus(); }
+    function take-focus() {
+        if (AppState.paste-focus-wanted) {
+            AppState.paste-focus-wanted = false;
+            answer.focus();
+        }
+    }
+
     VerticalLayout {
         spacing: 16px;
 
@@ -486,7 +498,7 @@ component ReviewPanel inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        Kbd { text: "Ctrl Shift V"; }
+                        Kbd { text: AppState.shortcuts.paste-ai; }
                     }
                 }
 

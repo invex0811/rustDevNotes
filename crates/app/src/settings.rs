@@ -27,6 +27,8 @@ pub struct Settings {
     pub window: Option<Placement>,
     /// The board was shown rather than the grid.
     pub board: bool,
+    /// The notes opened last, newest first: the palette lists them.
+    pub recent: Vec<String>,
 }
 
 pub fn settings_path(data: &Path) -> PathBuf {
@@ -35,6 +37,8 @@ pub fn settings_path(data: &Path) -> PathBuf {
 
 /// Sizes outside this range are a broken file, not a window.
 const MAX_SIDE: u32 = 32_000;
+/// More recent notes than the palette shows are not kept.
+const MAX_RECENT: usize = 20;
 
 impl Settings {
     pub fn load(path: &Path) -> Settings {
@@ -59,11 +63,26 @@ impl Settings {
         Settings {
             window: root.get("window").and_then(placement),
             board: root.get("view").and_then(Value::as_str) == Some("board"),
+            recent: root
+                .get("recent")
+                .and_then(Value::as_array)
+                .map(|ids| {
+                    ids.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|id| !id.is_empty())
+                        .take(MAX_RECENT)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 
     pub fn to_json(&self) -> String {
-        let mut root = json!({ "view": if self.board { "board" } else { "grid" } });
+        let mut root = json!({
+            "view": if self.board { "board" } else { "grid" },
+            "recent": self.recent,
+        });
         if let Some(p) = self.window {
             root["window"] = json!({
                 "x": p.x,
@@ -125,6 +144,7 @@ mod tests {
                 maximized: true,
             }),
             board: true,
+            recent: vec!["n1".into(), "n2".into()],
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
@@ -133,6 +153,7 @@ mod tests {
         let grid = Settings {
             window: None,
             board: false,
+            recent: Vec::new(),
         };
         grid.save(&path).unwrap();
         assert_eq!(Settings::load(&path), grid);
@@ -155,5 +176,7 @@ mod tests {
             Settings::parse(r#"{"window": {"x": 0, "y": 0, "width": 1200, "height": 700}}"#);
         assert_eq!(without_flag.window.map(|p| p.maximized), Some(false));
         assert!(!without_flag.board);
+        let recent = Settings::parse(r#"{"recent": ["a", 5, "", "b"]}"#);
+        assert_eq!(recent.recent, ["a", "b"]);
     }
 }
