@@ -141,10 +141,13 @@ fn text_is_readable_on_every_surface() {
             .map(|(i, color)| (format!("tag-color({i})"), color)),
     );
     // Badges sit on cards, panels and list rows, never on a selected segment.
+    // The same colors also stand as plain text: "как починил:" in the
+    // palette, the counts of the status segments, the sync state.
     for (name, tone) in &tones {
         for surface in surfaces.iter().filter(|s| **s != "segment-selected-bg") {
             let badge = blend(*tone, alpha, c(surface));
             check(name, *tone, &format!("its badge on {surface}"), badge);
+            check(name, *tone, surface, c(surface));
         }
     }
 

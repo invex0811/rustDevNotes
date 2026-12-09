@@ -110,12 +110,6 @@ export struct CopyItem {
     checked: bool,
 }
 
-// A recognised card in "Вставить от ИИ".
-export struct PasteItem {
-    title: string,
-    labels: [DialogLabel],
-}
-
 // A row of the list beside the open note.
 export struct NoteListItem {
     id: string,
@@ -321,23 +315,16 @@ export global AppState {
     callback copy-confirm();
     callback copy-cancel();
 
-    // ---- "Вставить от ИИ" ----
-    in property <bool> paste-dialog-open;
+    // ---- "Вставить ответ ИИ" (the panel of "На проверку") ----
     in-out property <string> paste-text;
     in property <bool> paste-instruction-copied;
     in property <string> paste-title;
-    in property <[PasteItem]> paste-items;
     in property <[string]> paste-notices;
     in property <string> paste-error;
     in property <int> paste-count;
-    in property <string> paste-project-id;
-    callback open-paste-dialog();
     callback paste-edited(string);
-    callback paste-from-clipboard();
     callback paste-copy-instruction();
-    callback paste-select-project(string);
     callback paste-submit();
-    callback paste-cancel();
     // "Вставить ответ ИИ" asks for the keyboard in the paste field of
     // "На проверку"; the field takes it and clears the flag.
     in-out property <bool> paste-focus-wanted;

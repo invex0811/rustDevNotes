@@ -243,7 +243,7 @@ component StatusSegments inherits Rectangle {
                     vertical-alignment: center;
                     font-family: Theme.font-mono;
                     font-size: Theme.font-size-caption;
-                    color: Theme.text-muted;
+                    color: seg.selected ? Theme.text-secondary : Theme.text-muted;
                 }
             }
         }
@@ -694,7 +694,8 @@ export component NotesView inherits Rectangle {
     }
 
     property <bool> review: AppState.view-mode == 2;
-    property <bool> show-quick: AppState.view-mode == 0;
+    // Not in "Архив": a note typed there would not be archived and would vanish.
+    property <bool> show-quick: AppState.view-mode == 0 && AppState.scope-kind != 2;
     property <bool> show-strip: AppState.review-strip != "" && !root.review;
     property <bool> quick-projects: AppState.scope-kind != 4;
     property <length> gap: 18px;
@@ -732,20 +733,18 @@ export component NotesView inherits Rectangle {
         changed content-y => { root.report(); }
 
         // Placed one under another by hand: a hidden part leaves no gap.
-        HorizontalLayout {
-                x: root.grid-left;
-                y: 4px;
-                width: root.grid-width;
-                height: 84px;
-                spacing: 8px;
-                ScreenHeader {
-                    horizontal-stretch: 1;
-                }
-                if root.review && AppState.count-review > 0: VerticalLayout {
-                    alignment: end;
-                    padding-bottom: 2px;
-                    HorizontalLayout {
-                        spacing: 8px;
+        ScreenHeader {
+            x: root.grid-left;
+            y: 4px;
+            width: root.grid-width;
+        }
+        // On the title's line, so the summary under it keeps the full width.
+        if root.review && AppState.count-review > 0: HorizontalLayout {
+            x: root.grid-left + root.grid-width - self.preferred-width;
+            y: 4px + 16px + 6px;
+            width: self.preferred-width;
+            height: 36px;
+            spacing: 8px;
                         Button {
                             kind: 2;
                             text: @tr("Отклонить все");
@@ -756,8 +755,6 @@ export component NotesView inherits Rectangle {
                             text: @tr("Принять все · {}", AppState.count-review);
                             clicked => { AppState.accept-all(); }
                         }
-                    }
-                }
         }
 
         quick := QuickInput {

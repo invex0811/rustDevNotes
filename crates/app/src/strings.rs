@@ -36,7 +36,6 @@ pub const COPY_FAILED: &str =
 pub const COPY_NOTHING_CHECKED: &str = "Отметьте хотя бы одну заметку.";
 pub const COPY_NO_NOTES: &str = "Здесь нет заметок.";
 pub const INSTRUCTION_FAILED: &str = "Не получилось скопировать инструкцию. Попробуйте ещё раз.";
-pub const CLIPBOARD_EMPTY: &str = "В буфере обмена нет текста.";
 
 /// Where a note came from, for the note screen: "Вручную",
 /// "Вставка ответа ИИ", "Claude Code (MCP)".

@@ -59,17 +59,22 @@ component MarkedText inherits HorizontalLayout {
         font-weight: root.weight;
         color: root.tone;
     }
-    if root.hit != "": Rectangle {
+    // As tall as the text, whatever the row's height.
+    if root.hit != "": VerticalLayout {
         horizontal-stretch: 0;
-        width: hit-text.preferred-width;
-        border-radius: 3px;
-        background: Theme.match-bg;
-        hit-text := Text {
-            text: root.hit;
-            vertical-alignment: center;
-            font-size: root.size;
-            font-weight: root.weight;
-            color: Theme.match-text;
+        alignment: center;
+        Rectangle {
+            width: hit-text.preferred-width;
+            height: hit-text.preferred-height + 2px;
+            border-radius: 3px;
+            background: Theme.match-bg;
+            hit-text := Text {
+                text: root.hit;
+                vertical-alignment: center;
+                font-size: root.size;
+                font-weight: root.weight;
+                color: Theme.match-text;
+            }
         }
     }
     Text {
@@ -192,6 +197,7 @@ component PaletteRowView inherits Rectangle {
                 visible: root.selected;
                 border-radius: 5px;
                 background: actions-touch.has-hover ? Theme.pressed-bg : transparent;
+                property <color> tone: actions-touch.has-hover ? Theme.text-secondary : Theme.text-muted;
                 accessible-role: button;
                 accessible-label: @tr("Действия с заметкой");
                 accessible-action-default => { root.actions(); }
@@ -208,11 +214,11 @@ component PaletteRowView inherits Rectangle {
                         text: @tr("действия");
                         vertical-alignment: center;
                         font-size: Theme.font-size-caption;
-                        color: Theme.text-muted;
+                        color: actions-button.tone;
                     }
                     VerticalLayout {
                         alignment: center;
-                        Kbd { text: "Tab"; }
+                        Kbd { text: "Tab"; tone: actions-button.tone; }
                     }
                 }
             }

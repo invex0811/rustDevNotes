@@ -42,7 +42,7 @@ use crate::strings;
 use crate::text::{FontKind, TextMeasure};
 use crate::{
     AppState, AppWindow, BadgeData, BoardColumnData, CardData, ChecklistItem, ChipItem, CopyItem,
-    DialogLabel, LabelItem, NoteListItem, PasteItem, PreviewLineData, ProjectItem,
+    DialogLabel, LabelItem, NoteListItem, PreviewLineData, ProjectItem,
 };
 
 /// Text edits in the note dialog are written after this pause in typing.
@@ -1597,6 +1597,10 @@ impl App {
 
     fn set_board(&mut self, board: bool) {
         self.leave_note();
+        // "На проверку" has its own cards: the switch goes to all notes.
+        if self.scope == Scope::Review {
+            self.select_scope(0, "");
+        }
         if self.board != board {
             self.board = board;
             self.refresh();
@@ -1811,22 +1815,6 @@ impl App {
 
     // ---- "Вставить от ИИ" ----
 
-    fn open_paste_dialog(&mut self) {
-        self.paste = None;
-        self.paste_project = match &self.scope {
-            Scope::Project(id) => Some(id.clone()),
-            _ => None,
-        };
-        if let Some(ui) = self.ui() {
-            let state = ui.global::<AppState>();
-            state.set_paste_text(SharedString::new());
-            state.set_paste_instruction_copied(false);
-            state.set_paste_project_id(self.paste_project.clone().unwrap_or_default().into());
-            state.set_paste_dialog_open(true);
-        }
-        self.fill_paste();
-    }
-
     fn paste_edited(&mut self, text: &str) {
         self.paste = (!text.trim().is_empty()).then(|| parse_ai_import(text, &self.labels));
         self.fill_paste();
@@ -1845,46 +1833,16 @@ impl App {
     fn fill_paste(&self) {
         let Some(ui) = self.ui() else { return };
         let state = ui.global::<AppState>();
-        let (title, items, notices, error, count) = match &self.paste {
-            None => (String::new(), Vec::new(), Vec::new(), "", 0),
-            Some(Err(err)) => (
-                String::new(),
-                Vec::new(),
-                Vec::new(),
-                strings::import_error(*err),
-                0,
-            ),
+        let (title, notices, error, count) = match &self.paste {
+            None => (String::new(), Vec::new(), "", 0),
+            Some(Err(err)) => (String::new(), Vec::new(), strings::import_error(*err), 0),
             Some(Ok(import)) => {
-                let items: Vec<PasteItem> = import
-                    .notes
-                    .iter()
-                    .map(|card| PasteItem {
-                        title: card.title.as_str().into(),
-                        labels: ModelRc::new(VecModel::from(
-                            card.labels
-                                .iter()
-                                .map(|name| {
-                                    let color = match find_label(&self.labels, name) {
-                                        Some(label) => label.color,
-                                        None => self.new_label_color(name, import),
-                                    };
-                                    DialogLabel {
-                                        name: name.as_str().into(),
-                                        color: label_color_index(color),
-                                        active: true,
-                                    }
-                                })
-                                .collect::<Vec<_>>(),
-                        )),
-                    })
-                    .collect();
                 let notices: Vec<SharedString> = strings::paste_notices(import)
                     .into_iter()
                     .map(SharedString::from)
                     .collect();
                 (
                     strings::recognised(import.notes.len()),
-                    items,
                     notices,
                     "",
                     import.notes.len(),
@@ -1892,26 +1850,9 @@ impl App {
             }
         };
         state.set_paste_title(title.into());
-        state.set_paste_items(ModelRc::new(VecModel::from(items)));
         state.set_paste_notices(ModelRc::new(VecModel::from(notices)));
         state.set_paste_error(error.into());
         state.set_paste_count(count as i32);
-    }
-
-    fn paste_from_clipboard(&mut self) {
-        match get_clipboard() {
-            Ok(text) if !text.trim().is_empty() => {
-                if let Some(ui) = self.ui() {
-                    ui.global::<AppState>().set_paste_text(text.as_str().into());
-                }
-                self.paste_edited(&text);
-            }
-            Ok(_) => self.show_toast(strings::CLIPBOARD_EMPTY, Vec::new()),
-            Err(err) => {
-                tracing::warn!("clipboard read failed: {err}");
-                self.show_toast(strings::CLIPBOARD_EMPTY, Vec::new());
-            }
-        }
     }
 
     fn paste_copy_instruction(&mut self) {
@@ -1926,19 +1867,16 @@ impl App {
         }
     }
 
+    /// The project the pasted cards will go to.
     fn paste_select_project(&mut self, id: &str) {
         self.paste_project = (!id.is_empty()).then(|| id.to_owned());
-        if let Some(ui) = self.ui() {
-            ui.global::<AppState>().set_paste_project_id(id.into());
-        }
     }
 
-    fn close_paste_dialog(&mut self) {
+    /// Empties the paste field after its cards were added.
+    fn reset_paste(&mut self) {
         self.paste = None;
         if let Some(ui) = self.ui() {
-            let state = ui.global::<AppState>();
-            state.set_paste_dialog_open(false);
-            state.set_paste_text(SharedString::new());
+            ui.global::<AppState>().set_paste_text(SharedString::new());
         }
         self.fill_paste();
     }
@@ -1981,7 +1919,7 @@ impl App {
             self.by_id.insert(note.id.clone(), index);
             self.notes.push(note);
         }
-        self.close_paste_dialog();
+        self.reset_paste();
         if labels_added {
             self.labels = all_labels(&self.custom_labels);
             self.epoch += 1;
@@ -2393,13 +2331,9 @@ fn connect(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     on!(on_copy_confirm, |a| a.copy_confirm());
     on!(on_copy_cancel, |a| a.close_copy_dialog());
 
-    on!(on_open_paste_dialog, |a| a.open_paste_dialog());
     on!(on_paste_edited, |a, text| a.paste_edited(&text));
-    on!(on_paste_from_clipboard, |a| a.paste_from_clipboard());
     on!(on_paste_copy_instruction, |a| a.paste_copy_instruction());
-    on!(on_paste_select_project, |a, id| a.paste_select_project(&id));
     on_change!(on_paste_submit, |a| a.paste_submit());
-    on!(on_paste_cancel, |a| a.close_paste_dialog());
 
     on_change!(on_label_dialog_save, |a| a.save_label());
     on_change!(on_label_dialog_delete, |a| a.delete_label());
@@ -2517,10 +2451,6 @@ fn note_title(note: &Note) -> &str {
 
 fn set_clipboard(text: &str) -> Result<(), arboard::Error> {
     arboard::Clipboard::new()?.set_text(text)
-}
-
-fn get_clipboard() -> Result<String, arboard::Error> {
-    arboard::Clipboard::new()?.get_text()
 }
 
 fn string_model(lines: &[String]) -> ModelRc<SharedString> {

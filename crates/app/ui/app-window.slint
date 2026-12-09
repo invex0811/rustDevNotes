@@ -7,18 +7,18 @@ import "../assets/fonts/JetBrainsMono-Medium.ttf";
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem, PaletteRow, ShortcutLabels } from "state.slint";
+import { AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, ChecklistItem, PaletteRow, ShortcutLabels } from "state.slint";
 import { Button, FocusRing, Icon, KeyActivate, Kbd, SegmentedSwitch, SidebarHint } from "components.slint";
 import { Sidebar } from "sidebar.slint";
 import { NotesView } from "notes-view.slint";
 import { LabelDialog, ProjectDialog, Toast } from "dialogs.slint";
 import { NoteScreen } from "note-screen.slint";
-import { ConfirmDeleteAllDialog, CopyDialog, PasteDialog, SelectionBar } from "ai-dialogs.slint";
+import { ConfirmDeleteAllDialog, CopyDialog, SelectionBar } from "ai-dialogs.slint";
 import { SettingsDialog } from "sync-dialogs.slint";
 import { ShareDialog } from "share-dialogs.slint";
 import { CommandPalette, Hotkeys } from "palette.slint";
 
-export { Theme, AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, PasteItem, ChecklistItem, PaletteRow, ShortcutLabels }
+export { Theme, AppState, CardData, PreviewLineData, BadgeData, BoardColumnData, ProjectItem, LabelItem, ChipItem, DialogLabel, CopyItem, ChecklistItem, PaletteRow, ShortcutLabels }
 
 // "Поиск, заметки и команды" in the middle of the header: a button that
 // opens the command palette.
@@ -104,7 +104,7 @@ export component AppWindow inherits Window {
     // so the shortcuts and Tab work without a click.
     property <bool> any-dialog: AppState.dialog-open || AppState.label-dialog-open
         || AppState.project-dialog-open || AppState.copy-dialog-open
-        || AppState.paste-dialog-open || AppState.confirm-delete-all-open
+        || AppState.confirm-delete-all-open
         || AppState.settings-open || AppState.share-open;
     changed any-dialog => {
         if (!self.any-dialog) {
@@ -337,11 +337,6 @@ export component AppWindow inherits Window {
     }
 
     if AppState.copy-dialog-open: CopyDialog {
-        width: root.width;
-        height: root.height;
-    }
-
-    if AppState.paste-dialog-open: PasteDialog {
         width: root.width;
         height: root.height;
     }

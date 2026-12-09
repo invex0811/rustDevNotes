@@ -230,7 +230,6 @@ impl App {
         s.get_label_dialog_open()
             || s.get_project_dialog_open()
             || s.get_copy_dialog_open()
-            || s.get_paste_dialog_open()
             || s.get_confirm_delete_all_open()
             || s.get_settings_open()
             || s.get_share_open()
@@ -558,6 +557,8 @@ impl App {
                 }
             }
         } else {
+            // A project by its name first: the rows of "Перейти к проекту…".
+            self.project_rows(query, list);
             let lookup = Query::new(query);
             let mut found: Vec<(usize, Hit)> = self
                 .notes

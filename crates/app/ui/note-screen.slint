@@ -342,11 +342,13 @@ export component NoteScreen inherits Rectangle {
                         clicked => { status-menu.show(); }
                     }
 
-                    // Labels that do not fit are cut off.
-                    Rectangle {
+                    // Labels that do not fit are cut off; "+ метка" always shows.
+                    if AppState.dialog-note-labels.length > 0: Rectangle {
                         horizontal-stretch: 1;
+                        preferred-width: labels-row.preferred-width;
+                        max-width: labels-row.preferred-width;
                         clip: true;
-                        HorizontalLayout {
+                        labels-row := HorizontalLayout {
                             x: 0;
                             y: 2px;
                             height: 26px;
@@ -357,7 +359,12 @@ export component NoteScreen inherits Rectangle {
                                 tone: label.color;
                                 remove => { AppState.dialog-toggle-label(label.name); }
                             }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
                             add-label := Rectangle {
+                                height: 26px;
                                 width: add-row.preferred-width + 20px;
                                 border-radius: Theme.radius-label;
                                 border-width: 1px;
@@ -394,13 +401,14 @@ export component NoteScreen inherits Rectangle {
                                     }
                                 }
                             }
-                        }
                     }
+                    Rectangle { horizontal-stretch: 1; }
 
                     Button {
                         height: 30px;
                         icon: Icons.copy;
-                        text: @tr("Скопировать для ИИ");
+                        // Shorter when the editor is narrow, so the labels keep room.
+                        text: root.width - Theme.note-list-width < 760px ? @tr("Для ИИ") : @tr("Скопировать для ИИ");
                         clicked => { AppState.dialog-copy-ai(); }
                     }
                     Button {
